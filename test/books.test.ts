@@ -24,3 +24,44 @@ test("기타 도우미", () => {
   assert.equal(spineColor("같은 제목"), spineColor("같은 제목"));
   assert.match(spineColor("아무 책"), /^#[0-9A-F]{6}$/);
 });
+
+import { fromGoogle, fromKakao, kakaoCover, mergeInfo, pickIsbn13 } from "../src/books-lib.ts";
+
+const kakaoDoc = {
+  title: "채식주의자",
+  url: "https://search.daum.net/search?w=bookpage&bookId=1",
+  isbn: "8936434594 9788936434595",
+  datetime: "2022-03-28T00:00:00.000+09:00",
+  authors: ["한강"],
+  publisher: "창비",
+  thumbnail: "https://search1.kakaocdn.net/thumb/R120x174.q85/?fname=http%3A%2F%2Ft1.daumcdn.net%2Flbook%2Fimage%2F5925143%3Ftimestamp%3D20231101",
+};
+
+test("카카오 응답 정리", () => {
+  const info = fromKakao(kakaoDoc);
+  assert.equal(info.isbn13, "9788936434595");
+  assert.equal(info.pubDate, "2022-03-28");
+  assert.equal(info.author, "한강");
+  assert.equal(info.cover, "https://t1.daumcdn.net/lbook/image/5925143?timestamp=20231101");
+  assert.equal(pickIsbn13(" 8936434594"), "8936434594");
+  assert.equal(kakaoCover(""), "");
+});
+
+test("구글 북스로 빈 칸 채우기", () => {
+  const g = fromGoogle({
+    volumeInfo: {
+      title: "채식주의자",
+      publishedDate: "2022",
+      industryIdentifiers: [{ type: "ISBN_13", identifier: "9788936434595" }],
+      pageCount: 248,
+      categories: ["Fiction"],
+      imageLinks: { thumbnail: "http://books.google.com/x?id=1&edge=curl" },
+    },
+  });
+  assert.equal(g.pubDate, "2022-01-01");
+  assert.equal(g.cover, "https://books.google.com/x?id=1");
+  const m = mergeInfo(fromKakao(kakaoDoc), g);
+  assert.equal(m.pages, 248);
+  assert.equal(m.genre, "Fiction");
+  assert.equal(m.publisher, "창비");
+});

@@ -85,7 +85,7 @@
 2. 한서님 허락이 필요한 것(기존 DB에 속성 추가):
    - ꜰᴏʟᴅᴇʀ에 ᴄᴏᴍᴘʟᴇᴛᴇᴅ ᴀᴛ (지금은 하위 작업으로 추정 중)
    - ᴛᴀꜱᴋꜱ에 ᴘʟᴀɴɴᴇᴅ ᴡᴇᴇᴋ (주간 계획을 손으로 고르고 싶을 때만)
-3. 레포·키가 필요한 것: GitHub 레포, NOTION_TOKEN, ALADIN_TTB_KEY
+3. 레포·키가 필요한 것: GitHub 레포, NOTION_TOKEN, KAKAO_REST_KEY
 
 ## 페이지 시안
 - 디자인 캔버스 "라이프 OS 페이지 시안": https://claude.ai/artifact/LjQ4C4heJeEFGYrXWofyMr (ʜᴏᴍᴇ · 티어표 · 회고 · 기록 · 편의 기능 + DB 상세 13장: 속 페이지 · 보기 · 속성 · 템플릿 · 버튼)

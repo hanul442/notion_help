@@ -26,10 +26,10 @@
 
 매시간 돌아요.
 
-1. ʙᴏᴏᴋꜱ DB에서 ꜰᴇᴛᴄʜᴇᴅ 가 꺼진 책을 알라딘에서 찾아(ISBN 우선, 없으면 제목) 저자·출판사·출간일·장르·쪽수·표지·링크를 채우고 ꜰᴇᴛᴄʜᴇᴅ 를 켜요. 다시 채우고 싶으면 체크를 끄면 돼요.
+1. ʙᴏᴏᴋꜱ DB에서 ꜰᴇᴛᴄʜᴇᴅ 가 꺼진 책을 카카오 책 검색에서 찾고, 쪽수·분류는 구글 북스로 보태서(ISBN 우선, 없으면 제목) 저자·출판사·출간일·장르·쪽수·표지·링크를 채우고 ꜰᴇᴛᴄʜᴇᴅ 를 켜요. 다시 채우고 싶으면 체크를 끄면 돼요.
 2. ꜱᴘɪɴᴇ 이 비어 있으면 제목에서 정해지는 차분한 색을 넣어요. `#3D405B` 처럼 직접 바꿔도 돼요.
 3. DB 전체로 `dist/index.html` 책등 서재를 만들어 GitHub Pages에 올려요. 노션에서 `/embed` 로 그 주소를 붙이면 끝.
    책 두께는 쪽수, 읽는 중인 책에는 빨간 책갈피, 마우스를 올리면 표지가 보여요.
 
-추가로 필요한 것: 알라딘 TTB 키(https://www.aladin.co.kr/ttb/wblog_manage.aspx) → Secrets `ALADIN_TTB_KEY`, 레포 Settings → Pages → Source 를 GitHub Actions 로.
+추가로 필요한 것: 카카오 REST API 키(https://developers.kakao.com → 내 애플리케이션 → 앱 만들기 → 앱 키의 REST API 키, 카카오 검색 사용 설정) → Secrets `KAKAO_REST_KEY`. 키가 없으면 구글 북스로만 찾는데, 한국 책은 덜 찾아져요. 알라딘은 지금 새 키를 내주지 않아요. 레포 Settings → Pages → Source 를 GitHub Actions 로.
 GitHub Pages 주소는 누구나 열 수 있어서 서재에 있는 책 제목·저자·별점이 공개돼요.
