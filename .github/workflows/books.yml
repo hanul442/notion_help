@@ -1,0 +1,49 @@
+name: books
+
+on:
+  schedule:
+    - cron: "17 * * * *" # 매시 17분
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: books
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 알라딘으로 책 정보 채우기
+        run: npm run books-sync
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          ALADIN_TTB_KEY: ${{ secrets.ALADIN_TTB_KEY }}
+      - name: 책등 서재 위젯 만들기
+        run: npm run shelf-build
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          OUT_DIR: dist
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: sync
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

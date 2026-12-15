@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ʟɪʙʀᴀʀʏ</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --ink: #1f1f1f; --muted: #8a8780; --plank: #d8d2c4; --plank-shadow: rgba(0,0,0,.08);
+    --chip: #efece5; --chip-on: #1f1f1f; --chip-on-ink: #fbfaf7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #191919; --ink: #ececec; --muted: #8b8b8b; --plank: #3a3631; --plank-shadow: rgba(0,0,0,.4);
+      --chip: #262626; --chip-on: #ececec; --chip-on-ink: #191919; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 13px/1.4 -apple-system, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  .wrap { padding: 16px 16px 24px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 15px; letter-spacing: .08em; font-weight: 600; }
+  .count { color: var(--muted); font-size: 12px; margin-left: 8px; font-weight: 400; letter-spacing: 0; }
+  nav { display: flex; gap: 6px; }
+  nav button { border: 0; background: var(--chip); color: var(--ink); padding: 5px 10px; border-radius: 999px;
+    font: inherit; font-size: 12px; cursor: pointer; transition: background .15s, color .15s; }
+  nav button[aria-pressed="true"] { background: var(--chip-on); color: var(--chip-on-ink); }
+  nav button:focus-visible, .book:focus-visible { outline: 2px solid #4a7dff; outline-offset: 2px; }
+  .shelf { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 3px 3px; padding: 0 6px;
+    border-bottom: 10px solid var(--plank); box-shadow: 0 6px 8px -6px var(--plank-shadow); min-height: 60px; row-gap: 0; }
+  .row { display: flex; align-items: flex-end; gap: 3px; padding: 12px 6px 0; border-bottom: 10px solid var(--plank);
+    box-shadow: 0 8px 8px -8px var(--plank-shadow); margin-bottom: 18px; min-height: 80px; }
+  .book { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    padding: 10px 0 8px; border-radius: 2px 2px 0 0; text-decoration: none; flex: 0 0 auto;
+    box-shadow: inset -3px 0 0 rgba(0,0,0,.12), inset 2px 0 0 rgba(255,255,255,.12);
+    transition: transform .18s ease-out; cursor: pointer; }
+  .book:hover, .book:focus-visible { transform: translateY(-8px); }
+  .book .t, .book .a { writing-mode: vertical-rl; text-orientation: mixed; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; max-height: 100%; }
+  .book .t { font-weight: 600; font-size: 12px; letter-spacing: .02em; flex: 1 1 auto; }
+  .book .a { font-size: 10px; opacity: .75; margin-top: 6px; max-height: 40%; }
+  .book.reading::after { content: ""; position: absolute; top: -1px; right: 5px; width: 6px; height: 18px;
+    background: #e5484d; clip-path: polygon(0 0,100% 0,100% 100%,50% 75%,0 100%); }
+  .tip { position: fixed; pointer-events: none; z-index: 10; background: var(--bg); color: var(--ink);
+    border-radius: 8px; padding: 8px; width: 150px; box-shadow: 0 8px 24px rgba(0,0,0,.18); opacity: 0; transition: opacity .12s; }
+  .tip.on { opacity: 1; }
+  .tip img { width: 100%; border-radius: 3px; display: block; margin-bottom: 6px; }
+  .tip b { display: block; font-size: 12px; }
+  .tip span { color: var(--muted); font-size: 11px; }
+  .empty { color: var(--muted); padding: 32px 0; text-align: center; }
+  @media (prefers-reduced-motion: reduce) { .book, .tip, nav button { transition: none; } .book:hover { transform: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>ʟɪʙʀᴀʀʏ<span class="count" id="count"></span></h1>
+    <nav id="tabs" aria-label="책 상태">
+      <button data-f="all" aria-pressed="true">전체</button>
+      <button data-f="ʀᴇᴀᴅɪɴɢ" aria-pressed="false">읽는 중</button>
+      <button data-f="ʀᴇᴀᴅ" aria-pressed="false">다 읽음</button>
+      <button data-f="ᴡɪꜱʜ" aria-pressed="false">읽고 싶음</button>
+    </nav>
+  </header>
+  <div id="shelves"></div>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+<script>
+const BOOKS = /*__BOOKS__*/[];
+const shelves = document.getElementById("shelves");
+const tip = document.getElementById("tip");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const ink = (hex) => {
+  const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#1f1f1f" : "#f6f3ec";
+};
+const size = (pages) => {
+  const p = Math.min(Math.max(pages || 280, 80), 900);
+  return { w: Math.round(22 + (p - 80) / 820 * 24), h: Math.round(170 + ((p * 7) % 50)) };
+};
+
+function render(filter) {
+  const list = filter === "all" ? BOOKS : BOOKS.filter((b) => b.status === filter);
+  document.getElementById("count").textContent = list.length + "권";
+  if (!list.length) { shelves.innerHTML = '<div class="empty">아직 꽂힌 책이 없어요</div>'; return; }
+  const width = shelves.clientWidth || 600;
+  let rows = [[]], used = 0;
+  for (const b of list) {
+    const s = size(b.pages);
+    if (used + s.w + 3 > width - 12 && rows.at(-1).length) { rows.push([]); used = 0; }
+    rows.at(-1).push({ b, s }); used += s.w + 3;
+  }
+  shelves.innerHTML = rows.map((row) => '<div class="row">' + row.map(({ b, s }, i) =>
+    `<a class="book${b.status === "ʀᴇᴀᴅɪɴɢ" ? " reading" : ""}" data-i="${BOOKS.indexOf(b)}"
+      ${b.link ? `href="${esc(b.link)}" target="_blank" rel="noopener"` : 'tabindex="0"'}
+      style="width:${s.w}px;height:${s.h}px;background:${esc(b.color)};color:${ink(b.color)}"
+      aria-label="${esc(b.title)}, ${esc(b.author)}">
+      <span class="t">${esc(b.title)}</span><span class="a">${esc(b.author.split(",")[0])}</span></a>`).join("") + "</div>").join("");
+}
+
+shelves.addEventListener("pointerover", (e) => {
+  const el = e.target.closest(".book"); if (!el) return;
+  const b = BOOKS[el.dataset.i];
+  tip.innerHTML = (b.cover ? `<img src="${esc(b.cover)}" alt="">` : "") +
+    `<b>${esc(b.title)}</b><span>${esc(b.author)}${b.rating ? " · " + esc(b.rating) : ""}</span>`;
+  const r = el.getBoundingClientRect();
+  tip.style.left = Math.min(r.right + 8, innerWidth - 160) + "px";
+  tip.style.top = Math.max(8, r.top - 40) + "px";
+  tip.classList.add("on");
+});
+shelves.addEventListener("pointerout", (e) => { if (e.target.closest(".book")) tip.classList.remove("on"); });
+
+let current = "all";
+document.getElementById("tabs").addEventListener("click", (e) => {
+  const btn = e.target.closest("button"); if (!btn) return;
+  current = btn.dataset.f;
+  for (const x of document.querySelectorAll("#tabs button")) x.setAttribute("aria-pressed", String(x === btn));
+  render(current);
+});
+addEventListener("resize", () => render(current));
+render(current);
+</script>
+</body>
+</html>
