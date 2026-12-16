@@ -1,9 +1,9 @@
-import { PERIOD, TIME_ZONE } from "./config.ts";
+import { PERIOD, TIME_ZONE, WEEK_LOOKBACK_DAYS } from "./config.ts";
 
-export type PeriodKind = "year" | "quarter" | "month";
+export type PeriodKind = "year" | "quarter" | "month" | "week";
 export interface Period {
   kind: PeriodKind;
-  key: string; // "2026" | "2026 Q4" | "2026-12"
+  key: string; // "2026" | "2026 Q4" | "2026-12" | "2026-W51"
   start: string; // YYYY-MM-DD
   end: string; // YYYY-MM-DD
   label: string; // ᴘᴇʀɪᴏᴅ select 값
@@ -60,15 +60,61 @@ export function yearPeriod(date: string): Period {
   return { kind: "year", key: y, start: `${y}-01-01`, end: `${y}-12-31`, label: PERIOD.year };
 }
 
+const DAY_MS = 86_400_000;
+const toUtc = (date: string) => Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)));
+const fromUtc = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** 날짜에 n일을 더해요. */
+export const addDays = (date: string, n: number) => fromUtc(toUtc(date) + n * DAY_MS);
+
+/**
+ * ISO 주(월~일). 주 이름은 그 주 목요일이 속한 해 기준이고(2026-W53),
+ * 위 회고는 목요일이 속한 달이에요. 달을 걸친 주도 한 달에만 붙어요.
+ */
+export function weekPeriod(date: string): Period {
+  const ms = toUtc(date);
+  const dow = (new Date(ms).getUTCDay() + 6) % 7; // 월=0
+  const monday = ms - dow * DAY_MS;
+  const thursday = fromUtc(monday + 3 * DAY_MS);
+  const isoYear = Number(thursday.slice(0, 4));
+  const week = 1 + Math.floor((toUtc(thursday) - Date.UTC(isoYear, 0, 1)) / DAY_MS / 7);
+  return {
+    kind: "week",
+    key: `${isoYear}-W${pad(week)}`,
+    start: fromUtc(monday),
+    end: fromUtc(monday + 6 * DAY_MS),
+    label: PERIOD.week,
+    parentKey: monthPeriod(thursday).key,
+  };
+}
+
 /** 날짜 하나가 속한 년·분기·달, 위에서 아래 순서. */
 export function periodsFor(date: string): Period[] {
   return [yearPeriod(date), quarterPeriod(date), monthPeriod(date)];
+}
+
+/** 주 하나와 그 위 년·분기·달(목요일 기준). */
+export function weekChain(date: string): Period[] {
+  const w = weekPeriod(date);
+  return [...periodsFor(addDays(w.start, 3)), w];
+}
+
+/** 회고 페이지의 ᴘᴇʀɪᴏᴅ·ᴅᴀᴛᴇ 시작으로 키를 구해요. 매일 회고나 모르는 값은 null. */
+export function keyFromPeriod(label: string | null, start: string | null): string | null {
+  if (!label || !start) return null;
+  const d = start.slice(0, 10);
+  if (label === PERIOD.year) return yearPeriod(d).key;
+  if (label === PERIOD.quarter) return quarterPeriod(d).key;
+  if (label === PERIOD.month) return monthPeriod(d).key;
+  if (label === PERIOD.week) return weekPeriod(d).key;
+  return null;
 }
 
 export interface TaskRow {
   id: string;
   completedAt: string | null; // YYYY-MM-DD (서울)
   folderId: string | null;
+  deadline?: string | null; // YYYY-MM-DD (서울)
 }
 export interface FolderRow {
   id: string;
@@ -129,22 +175,55 @@ export function completedFolders(folders: FolderRow[], tasks: TaskRow[]): Map<st
 
 export interface Plan {
   periods: Map<string, Period>; // 있어야 하는 회고 페이지
-  tasksByMonth: Map<string, Set<string>>; // 달 key -> 태스크 id
+  tasksByMonth: Map<string, Set<string>>; // 달 key -> 완료 태스크 id
+  tasksByWeek: Map<string, Set<string>>; // 주 key -> 완료 태스크 id
+  plannedBy: Map<string, Set<string>>; // 달·주 key -> 그 기간에 마감이던 태스크 id
   foldersByPeriod: Map<string, Set<string>>; // 년·분기·달 key -> 폴더 id
 }
 
-/** 태스크는 달 회고에만, 폴더는 년·분기·달 모두에 잇는 계획을 만들어요. */
-export function buildPlan(folders: FolderRow[], tasks: TaskRow[]): Plan {
+/**
+ * 회고 연결 계획.
+ * - 완료 태스크: 달 회고 + 주 회고(ᴛᴀꜱᴋꜱ)
+ * - 마감 태스크: 달·주 회고(ᴘʟᴀɴɴᴇᴅ) → 실행률 수식이 씀
+ * - 끝난 폴더: 년·분기·달 회고(ꜰᴏʟᴅᴇʀ)
+ * - 주 회고는 이번 주는 늘, 지난 주는 WEEK_LOOKBACK_DAYS 안만 만들어요. 미래 기간은 만들지 않아요.
+ */
+export function buildPlan(folders: FolderRow[], tasks: TaskRow[], today?: string): Plan {
   const periods = new Map<string, Period>();
   const tasksByMonth = new Map<string, Set<string>>();
+  const tasksByWeek = new Map<string, Set<string>>();
+  const plannedBy = new Map<string, Set<string>>();
   const foldersByPeriod = new Map<string, Set<string>>();
   const add = (m: Map<string, Set<string>>, k: string, v: string) =>
     (m.get(k) ?? m.set(k, new Set()).get(k)!).add(v);
+  const put = (ps: Period[]) => ps.forEach((p) => periods.set(p.key, p));
+
+  const from = today ? addDays(today, -WEEK_LOOKBACK_DAYS) : null;
+  const weekOk = (w: Period) => !!today && w.end >= from! && w.start <= today;
+  if (today) put(weekChain(today));
 
   for (const t of tasks) {
-    if (!t.completedAt) continue;
-    for (const p of periodsFor(t.completedAt)) periods.set(p.key, p);
-    add(tasksByMonth, monthPeriod(t.completedAt).key, t.id);
+    if (t.completedAt) {
+      put(periodsFor(t.completedAt));
+      add(tasksByMonth, monthPeriod(t.completedAt).key, t.id);
+      const w = weekPeriod(t.completedAt);
+      if (weekOk(w)) {
+        put(weekChain(t.completedAt));
+        add(tasksByWeek, w.key, t.id);
+      }
+    }
+    if (t.deadline && today) {
+      const m = monthPeriod(t.deadline);
+      if (m.start <= today && m.end >= from!) {
+        put(periodsFor(t.deadline));
+        add(plannedBy, m.key, t.id);
+      }
+      const w = weekPeriod(t.deadline);
+      if (weekOk(w)) {
+        put(weekChain(t.deadline));
+        add(plannedBy, w.key, t.id);
+      }
+    }
   }
   for (const [id, date] of completedFolders(folders, tasks)) {
     for (const p of periodsFor(date)) {
@@ -152,7 +231,20 @@ export function buildPlan(folders: FolderRow[], tasks: TaskRow[]): Plan {
       add(foldersByPeriod, p.key, id);
     }
   }
-  return { periods, tasksByMonth, foldersByPeriod };
+  return { periods, tasksByMonth, tasksByWeek, plannedBy, foldersByPeriod };
+}
+
+export interface DayRow {
+  id: string;
+  date: string | null; // YYYY-MM-DD
+  hasUpper: boolean;
+}
+
+/** ᴜᴘᴘᴇʀ ʀᴇᴠɪᴇᴡ 가 빈 매일 회고를 그 주 회고에 붙일 목록. 이미 걸린 건 건드리지 않아요. */
+export function dayLinks(days: DayRow[]): { id: string; weekKey: string }[] {
+  return days
+    .filter((d) => d.date && !d.hasUpper)
+    .map((d) => ({ id: d.id, weekKey: weekPeriod(d.date!).key }));
 }
 
 export const normId = (id: string) => id.replace(/-/g, "").toLowerCase();

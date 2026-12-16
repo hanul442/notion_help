@@ -1,5 +1,7 @@
 /**
- * 완료된 ᴛᴀꜱᴋꜱ·ꜰᴏʟᴅᴇʀ를 ʀᴇᴠɪᴇᴡ DB의 년·분기·달 페이지에 연결해요.
+ * 완료된 ᴛᴀꜱᴋꜱ·ꜰᴏʟᴅᴇʀ를 ʀᴇᴠɪᴇᴡ DB의 년·분기·달·주 페이지에 연결해요.
+ * 이번 주 회고 페이지를 만들고, 마감 태스크(ᴘʟᴀɴɴᴇᴅ)를 달·주에 걸어 실행률을 보이게 하고,
+ * 매일 회고를 그 주 회고 아래에 붙여요.
  *
  * 환경 변수
  *   NOTION_TOKEN  노션 내부 통합 토큰 (ᴅᴀᴛᴀʙᴀꜱᴇ 페이지에 연결돼 있어야 해요)
@@ -8,9 +10,11 @@
  */
 import { Client, isFullPage, iteratePaginatedAPI } from "@notionhq/client";
 import type { PageObjectResponse } from "@notionhq/client";
-import { DS, P } from "./config.ts";
+import { DS, P, PERIOD, TEMPLATE, TIME_ZONE } from "./config.ts";
 import {
   buildPlan,
+  dayLinks,
+  keyFromPeriod,
   normId,
   toLocalDate,
   type FolderRow,
@@ -67,11 +71,9 @@ function title(page: PageObjectResponse, name: string): string {
   return prop(page, name, "title").title.map((t) => t.plain_text).join("").trim();
 }
 
-const kpt = (heading: string, text: string) => [
-  { object: "block" as const, type: "heading_2" as const, heading_2: { rich_text: [{ type: "text" as const, text: { content: heading } }] } },
-  { object: "block" as const, type: "paragraph" as const, paragraph: { rich_text: [{ type: "text" as const, text: { content: text } }] } },
-];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** 템플릿으로 회고 페이지를 만들고, 템플릿이 덮을 수 있는 속성을 한 번 더 써요. */
 async function createReview(p: Period, parentId: string | undefined): Promise<string> {
   const properties: Parameters<typeof notion.pages.create>[0]["properties"] = {
     [P.review.name]: { title: [{ text: { content: p.key } }] },
@@ -83,19 +85,23 @@ async function createReview(p: Period, parentId: string | undefined): Promise<st
     console.log(`[dry] 새 회고 페이지 ${p.key}`);
     return `dry-${p.key}`;
   }
-  const page = await notion.pages.create({
-    parent: { type: "data_source_id", data_source_id: DS.review },
-    properties,
-    children:
-      p.kind === "month"
-        ? [
-            ...kpt("ᴋᴇᴇᴘ", "이번 달 잘돼서 계속 가져갈 것"),
-            ...kpt("ᴘʀᴏʙʟᴇᴍ", "막혔거나 아쉬웠던 것"),
-            ...kpt("ᴛʀʏ", "다음 달에 바꿔 볼 것"),
-            ...kpt("ʜɪɢʜʟɪɢʜᴛ", "이번 달 가장 기억에 남는 장면"),
-          ]
-        : undefined,
-  });
+  let page;
+  try {
+    page = await notion.pages.create({
+      parent: { type: "data_source_id", data_source_id: DS.review },
+      properties,
+      template: { type: "template_id", template_id: TEMPLATE[p.kind], timezone: TIME_ZONE },
+    });
+    await sleep(4000); // 템플릿은 비동기로 붙어요
+    await notion.pages.update({ page_id: page.id, properties });
+  } catch (err) {
+    if (page) throw err;
+    console.warn(`⚠️ ${p.key}: 템플릿 없이 만들어요 (${(err as Error).message})`);
+    page = await notion.pages.create({
+      parent: { type: "data_source_id", data_source_id: DS.review },
+      properties,
+    });
+  }
   console.log(`새 회고 페이지 ${p.key}`);
   return page.id;
 }
@@ -125,29 +131,36 @@ async function main() {
     queryAll(DS.review),
   ]);
 
-  const tasks: TaskRow[] = taskPages.map((pg) => {
-    const done = prop(pg, P.tasks.completedAt, "date").date?.start;
-    const folder = prop(pg, P.tasks.folder, "relation").relation[0]?.id ?? null;
-    return { id: pg.id, completedAt: done ? toLocalDate(done) : null, folderId: folder };
-  });
+  const dateOf = (pg: PageObjectResponse, name: string) => {
+    const v = prop(pg, name, "date").date?.start;
+    return v ? toLocalDate(v) : null;
+  };
+  const tasks: TaskRow[] = taskPages.map((pg) => ({
+    id: pg.id,
+    completedAt: dateOf(pg, P.tasks.completedAt),
+    deadline: dateOf(pg, P.tasks.deadline),
+    folderId: prop(pg, P.tasks.folder, "relation").relation[0]?.id ?? null,
+  }));
   const folders: FolderRow[] = folderPages.map((pg) => ({
     id: pg.id,
     upperId: prop(pg, P.folder.upper, "relation").relation[0]?.id ?? null,
     habits: prop(pg, P.folder.habits, "checkbox").checkbox,
   }));
 
-  const plan = buildPlan(folders, tasks);
-  console.log(`태스크 ${tasks.length}개 (완료 ${tasks.filter((t) => t.completedAt).length}), 폴더 ${folders.length}개, 회고 ${reviewPages.length}개`);
+  const today = toLocalDate(new Date().toISOString());
+  const plan = buildPlan(folders, tasks, today);
+  console.log(`오늘 ${today} · 태스크 ${tasks.length}개 (완료 ${tasks.filter((t) => t.completedAt).length}), 폴더 ${folders.length}개, 회고 ${reviewPages.length}개`);
 
-  // 이름(2026, 2026 Q4, 2026-12)으로 기존 회고 페이지 찾기
+  // 기존 회고 페이지 찾기: ᴘᴇʀɪᴏᴅ+ᴅᴀᴛᴇ 로 먼저, 없으면 이름(2026, 2026 Q4, 2026-12, 2026-W51)으로
   const reviewByKey = new Map<string, PageObjectResponse>();
   for (const pg of reviewPages) {
-    const k = title(pg, P.review.name);
+    const label = prop(pg, P.review.period, "select").select?.name ?? null;
+    const k = keyFromPeriod(label, prop(pg, P.review.date, "date").date?.start ?? null) ?? title(pg, P.review.name);
     if (k && !reviewByKey.has(k)) reviewByKey.set(k, pg);
   }
 
-  // 년 → 분기 → 달 순서로 없는 페이지 만들기
-  const order = { year: 0, quarter: 1, month: 2 } as const;
+  // 년 → 분기 → 달 → 주 순서로 없는 페이지 만들기
+  const order = { year: 0, quarter: 1, month: 2, week: 3 } as const;
   const idByKey = new Map<string, string>();
   for (const [k, pg] of reviewByKey) idByKey.set(k, pg.id);
   const needed = [...plan.periods.values()].sort((a, b) => order[a.kind] - order[b.kind] || a.key.localeCompare(b.key));
@@ -160,12 +173,30 @@ async function main() {
   for (const p of needed) {
     const pg = reviewByKey.get(p.key);
     const pageId = idByKey.get(p.key)!;
-    if (p.kind === "month") {
-      const cur = pg ? await relationIds(pg, P.review.tasks) : [];
-      await setRelation(pageId, p.key, P.review.tasks, cur, plan.tasksByMonth.get(p.key) ?? new Set());
+    const cur = async (name: string) => (pg ? await relationIds(pg, name) : []);
+    if (p.kind === "month" || p.kind === "week") {
+      const done = (p.kind === "month" ? plan.tasksByMonth : plan.tasksByWeek).get(p.key) ?? new Set();
+      await setRelation(pageId, p.key, P.review.tasks, await cur(P.review.tasks), done);
+      await setRelation(pageId, p.key, P.review.planned, await cur(P.review.planned), plan.plannedBy.get(p.key) ?? new Set());
     }
-    const curF = pg ? await relationIds(pg, P.review.folder) : [];
-    await setRelation(pageId, p.key, P.review.folder, curF, plan.foldersByPeriod.get(p.key) ?? new Set());
+    if (p.kind !== "week") {
+      await setRelation(pageId, p.key, P.review.folder, await cur(P.review.folder), plan.foldersByPeriod.get(p.key) ?? new Set());
+    }
+  }
+
+  // 매일 회고 → 그 주 회고 (ᴜᴘᴘᴇʀ ʀᴇᴠɪᴇᴡ 가 비어 있을 때만)
+  const days = reviewPages
+    .filter((pg) => prop(pg, P.review.period, "select").select?.name === PERIOD.day)
+    .map((pg) => ({
+      id: pg.id,
+      date: prop(pg, P.review.date, "date").date?.start?.slice(0, 10) ?? null,
+      hasUpper: prop(pg, P.review.upper, "relation").relation.length > 0,
+    }));
+  for (const { id, weekKey } of dayLinks(days)) {
+    const weekId = idByKey.get(weekKey);
+    if (!weekId) continue; // 그 주 회고가 없으면 그대로 둬요
+    console.log(`${DRY ? "[dry] " : ""}매일 회고 → ${weekKey}`);
+    if (!DRY) await notion.pages.update({ page_id: id, properties: { [P.review.upper]: { relation: [{ id: weekId }] } } });
   }
   console.log("끝");
 }

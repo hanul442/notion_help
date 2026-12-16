@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPlan, completedFolders, monthPeriod, quarterPeriod, toLocalDate } from "../src/lib.ts";
+import { buildPlan, completedFolders, dayLinks, keyFromPeriod, monthPeriod, quarterPeriod, toLocalDate, weekChain, weekPeriod } from "../src/lib.ts";
 
 test("기간 키와 날짜 범위", () => {
   assert.deepEqual(
@@ -66,4 +66,72 @@ test("순환 연결된 폴더는 끝나지 않은 것으로", () => {
     [{ id: "t", completedAt: "2026-12-01", folderId: "x" }],
   );
   assert.equal(done.size, 0);
+});
+
+test("ISO 주: 월~일, 목요일 기준 해와 달", () => {
+  const w = weekPeriod("2026-12-16");
+  assert.deepEqual(
+    { ...w },
+    { kind: "week", key: "2026-W51", start: "2026-12-14", end: "2026-12-20", label: "ᴡᴇᴇᴋ", parentKey: "2026-12" },
+  );
+  assert.equal(weekPeriod("2026-12-20").key, "2026-W51"); // 일요일은 그 주
+  assert.equal(weekPeriod("2026-12-21").key, "2026-W52");
+  // 2026-12-28(월)~2027-01-03(일): 목요일이 12/31이라 2026-W53, 12월 아래
+  assert.equal(weekPeriod("2027-01-02").key, "2026-W53");
+  assert.equal(weekPeriod("2027-01-02").parentKey, "2026-12");
+  assert.equal(weekPeriod("2027-01-04").key, "2027-W01");
+  // 2027-03-29(월)~04-04: 목요일 4/1이라 4월 아래
+  assert.equal(weekPeriod("2027-03-30").parentKey, "2027-04");
+  assert.deepEqual(weekChain("2027-03-30").map((p) => p.key), ["2027", "2027 Q2", "2027-04", "2027-W13"]);
+});
+
+test("회고 페이지 키: ᴘᴇʀɪᴏᴅ+ᴅᴀᴛᴇ 우선", () => {
+  assert.equal(keyFromPeriod("ᴡᴇᴇᴋ", "2026-12-14"), "2026-W51");
+  assert.equal(keyFromPeriod("ᴍᴏɴᴛʜ", "2026-12-01"), "2026-12");
+  assert.equal(keyFromPeriod("ǫᴜᴀʀᴛᴇʀ", "2026-10-01"), "2026 Q4");
+  assert.equal(keyFromPeriod("ʏᴇᴀʀ", "2026-01-01"), "2026");
+  assert.equal(keyFromPeriod("ᴅᴀʏ", "2026-12-16"), null);
+  assert.equal(keyFromPeriod(null, "2026-12-16"), null);
+});
+
+test("계획: 이번 주는 늘 만들고, 완료·마감 태스크를 주와 달에", () => {
+  const today = "2026-12-16";
+  const plan = buildPlan(
+    [],
+    [
+      { id: "done", completedAt: "2026-12-15", folderId: null, deadline: "2026-12-17" },
+      { id: "late", completedAt: null, folderId: null, deadline: "2026-12-10" },
+      { id: "future", completedAt: null, folderId: null, deadline: "2027-01-05" },
+      { id: "old", completedAt: "2026-06-01", folderId: null, deadline: "2026-06-01" },
+    ],
+    today,
+  );
+  assert.ok(plan.periods.has("2026-W51"));
+  assert.ok(plan.periods.has("2026-W50"));
+  assert.equal(plan.periods.has("2027-W02"), false); // 미래 주는 만들지 않음
+  assert.equal(plan.periods.has("2027-01"), false); // 미래 달도
+  assert.equal(plan.periods.has("2026-W22"), false); // 오래된 주는 만들지 않음
+  assert.ok(plan.periods.has("2026-06")); // 달은 예전처럼
+  assert.deepEqual([...plan.tasksByWeek.get("2026-W51")!], ["done"]);
+  assert.deepEqual([...plan.plannedBy.get("2026-W51")!], ["done"]);
+  assert.deepEqual([...plan.plannedBy.get("2026-W50")!], ["late"]);
+  assert.deepEqual([...plan.plannedBy.get("2026-12")!].sort(), ["done", "late"]);
+  assert.equal(plan.plannedBy.has("2026-06"), false); // 오래된 달의 마감은 건드리지 않음
+  assert.deepEqual([...plan.tasksByMonth.get("2026-06")!], ["old"]);
+});
+
+test("계획: 오늘을 안 주면 예전처럼 주는 없음", () => {
+  const plan = buildPlan([], [{ id: "t", completedAt: "2026-12-15", folderId: null }]);
+  assert.equal([...plan.periods.values()].some((p) => p.kind === "week"), false);
+});
+
+test("매일 회고는 위 회고가 비었을 때만 그 주에", () => {
+  assert.deepEqual(
+    dayLinks([
+      { id: "a", date: "2026-12-16", hasUpper: false },
+      { id: "b", date: "2026-12-16", hasUpper: true },
+      { id: "c", date: null, hasUpper: false },
+    ]),
+    [{ id: "a", weekKey: "2026-W51" }],
+  );
 });

@@ -8,6 +8,7 @@ export const DS = {
 export const P = {
   tasks: {
     completedAt: "ᴄᴏᴍᴘʟᴇᴛᴇᴅ ᴀᴛ",
+    deadline: "ᴅᴇᴀᴅʟɪɴᴇ",
     folder: "ꜰᴏʟᴅᴇʀ",
   },
   folder: {
@@ -21,10 +22,22 @@ export const P = {
     tasks: "ᴛᴀꜱᴋꜱ",
     folder: "ꜰᴏʟᴅᴇʀ",
     upper: "ᴜᴘᴘᴇʀ ʀᴇᴠɪᴇᴡ",
+    planned: "ᴘʟᴀɴɴᴇᴅ",
   },
 } as const;
 
-export const PERIOD = { year: "ʏᴇᴀʀ", quarter: "ǫᴜᴀʀᴛᴇʀ", month: "ᴍᴏɴᴛʜ" } as const;
+export const PERIOD = { year: "ʏᴇᴀʀ", quarter: "ǫᴜᴀʀᴛᴇʀ", month: "ᴍᴏɴᴛʜ", week: "ᴡᴇᴇᴋ", day: "ᴅᴀʏ" } as const;
+
+/** ʀᴇᴠɪᴇᴡ DB 템플릿. 새 회고 페이지는 이 템플릿으로 만들어요. */
+export const TEMPLATE = {
+  year: "438a6db0-0390-81df-a9e4-f43bfe1747d6",
+  quarter: "438a6db0-0390-814b-9e6c-f66b2462e13c",
+  month: "438a6db0-0390-819c-9634-dcf2c2188dbd",
+  week: "438a6db0-0390-81e0-974e-c2c1472f1634",
+} as const;
+
+/** 지난 주 회고 페이지는 이 기간 안의 주만 새로 만들어요. */
+export const WEEK_LOOKBACK_DAYS = 35;
 
 export const TIME_ZONE = "Asia/Seoul";
 
