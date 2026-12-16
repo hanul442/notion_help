@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "노션 라이프 OS 자동화: 완료된 ᴛᴀꜱᴋꜱ·ꜰᴏʟᴅᴇʀ를 ʀᴇᴠɪᴇᴡ(년·분기·달) 페이지에 연결",
+  "description": "노션 라이프 OS 자동화: 완료된 ᴛᴀꜱᴋꜱ·ꜰᴏʟᴅᴇʀ를 ʀᴇᴠɪᴇᴡ(년·분기·달·주) 페이지에 연결",
   "scripts": {
     "review-sync": "tsx src/review-sync.ts",
     "review-sync:dry": "DRY_RUN=1 tsx src/review-sync.ts",
