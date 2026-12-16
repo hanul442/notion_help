@@ -7,24 +7,33 @@
  *   NOTION_TOKEN  노션 내부 통합 토큰 (ᴅᴀᴛᴀʙᴀꜱᴇ 페이지에 연결돼 있어야 해요)
  *   DRY_RUN=1     노션을 바꾸지 않고 할 일만 출력
  *   SYNC_MODE     add(기본): 없는 연결만 추가 / exact: 계획에 없는 연결은 뺌
+ *   TIER_SNAPSHOT=1  지금 진행 중인 주·달·분기·년 회고의 ᴛɪᴇʀ 칸에 분야별 티어를 적음
+ *                    (매일 23:50 실행에서 켜요. 기간이 끝나면 마지막 기록이 남아요)
  */
 import { Client, isFullPage, iteratePaginatedAPI } from "@notionhq/client";
 import type { PageObjectResponse } from "@notionhq/client";
 import { DS, P, PERIOD, TEMPLATE, TIME_ZONE } from "./config.ts";
+import { baselineFor, seasonOf, tierSegments, type AreaScore } from "./tier.ts";
 import {
+  addDays,
   buildPlan,
   dayLinks,
   keyFromPeriod,
+  monthPeriod,
   normId,
+  quarterPeriod,
   toLocalDate,
   type FolderRow,
   type Period,
   type TaskRow,
+  weekPeriod,
+  yearPeriod,
 } from "./lib.ts";
 
 const token = process.env.NOTION_TOKEN;
 if (!token) throw new Error("NOTION_TOKEN 이 없어요");
 const DRY = process.env.DRY_RUN === "1";
+const TIER = process.env.TIER_SNAPSHOT === "1";
 const MODE = (process.env.SYNC_MODE ?? "add") as "add" | "exact";
 const RELATION_LIMIT = 100; // 노션 API는 한 번에 관계 100개까지 써요
 
@@ -198,7 +207,47 @@ async function main() {
     console.log(`${DRY ? "[dry] " : ""}매일 회고 → ${weekKey}`);
     if (!DRY) await notion.pages.update({ page_id: id, properties: { [P.review.upper]: { relation: [{ id: weekId }] } } });
   }
+  if (TIER) await snapshotTiers(today, reviewByKey, idByKey);
   console.log("끝");
+}
+
+/** 진행 중인 주·달·분기·년 회고의 ᴛɪᴇʀ 칸을 지금 티어로 덮어써요. 끝난 기간은 건드리지 않아요. */
+async function snapshotTiers(
+  today: string,
+  reviewByKey: Map<string, PageObjectResponse>,
+  idByKey: Map<string, string>,
+) {
+  const areaPages = await queryAll(DS.area);
+  const areas: AreaScore[] = areaPages.map((pg) => {
+    const f = prop(pg, P.area.score, "formula").formula;
+    return { name: title(pg, P.area.name), score: f.type === "number" ? (f.number ?? 0) : 0 };
+  });
+  const textOf = (pg: PageObjectResponse | undefined) => {
+    const p = pg?.properties[P.review.tier];
+    return p?.type === "rich_text" ? p.rich_text.map((t) => t.plain_text).join("") : null;
+  };
+  const season = seasonOf(today);
+  for (const periodOf of [weekPeriod, monthPeriod, quarterPeriod, yearPeriod]) {
+    const cur = periodOf(today);
+    const pageId = idByKey.get(cur.key);
+    if (!pageId) continue;
+    const prev = periodOf(addDays(cur.start, -1));
+    const baseline = baselineFor(cur.start, today, prev.end, textOf(reviewByKey.get(prev.key)) || null);
+    const segs = tierSegments(season, areas, baseline);
+    console.log(`${DRY ? "[dry] " : ""}${cur.key} ᴛɪᴇʀ: ${segs.map((s) => s.text).join("").replace("\n", " / ")}`);
+    if (DRY || pageId.startsWith("dry-")) continue;
+    await notion.pages.update({
+      page_id: pageId,
+      properties: {
+        [P.review.tier]: {
+          rich_text: segs.map((s) => ({
+            text: { content: s.text },
+            annotations: { bold: !!s.bold, color: s.color ?? "default" },
+          })),
+        },
+      },
+    });
+  }
 }
 
 main().catch((err) => {
