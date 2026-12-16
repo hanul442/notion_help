@@ -2,7 +2,8 @@ name: review-sync
 
 on:
   schedule:
-    - cron: "0 15 * * *" # 매일 00:00 KST
+    - cron: "0 15 * * *" # 매일 00:00 KST: 새 회고 페이지와 연결
+    - cron: "50 14 * * *" # 매일 23:50 KST: 위와 같고, 그날 티어도 회고에 기록
   workflow_dispatch:
     inputs:
       dry_run:
@@ -31,3 +32,4 @@ jobs:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           SYNC_MODE: add
+          TIER_SNAPSHOT: ${{ (github.event_name == 'workflow_dispatch' || github.event.schedule == '50 14 * * *') && '1' || '0' }}

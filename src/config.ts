@@ -3,6 +3,7 @@ export const DS = {
   tasks: "432a6db0-0390-80ed-9103-000b4b6a26be",
   folder: "435a6db0-0390-8071-97d9-000b3f203ee6",
   review: "437a6db0-0390-81b2-9f6a-000b05a17e88",
+  area: "432a6db0-0390-8093-bf3c-000b62c16064",
 } as const;
 
 export const P = {
@@ -23,6 +24,11 @@ export const P = {
     folder: "ꜰᴏʟᴅᴇʀ",
     upper: "ᴜᴘᴘᴇʀ ʀᴇᴠɪᴇᴡ",
     planned: "ᴘʟᴀɴɴᴇᴅ",
+    tier: "ᴛɪᴇʀ",
+  },
+  area: {
+    name: "ɴᴀᴍᴇ",
+    score: "ꜱᴄᴏʀᴇ",
   },
 } as const;
 
