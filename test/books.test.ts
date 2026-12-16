@@ -65,3 +65,43 @@ test("구글 북스로 빈 칸 채우기", () => {
   assert.equal(m.genre, "Fiction");
   assert.equal(m.publisher, "창비");
 });
+
+import { addCodeKdc, fromNlk, kdcGenre, nlkPages } from "../src/books-lib.ts";
+
+test("국립중앙도서관 쪽수 읽기", () => {
+  assert.equal(nlkPages("304"), 304);
+  assert.equal(nlkPages("304 p."), 304);
+  assert.equal(nlkPages("xii, 304p"), 304);
+  assert.equal(nlkPages(""), null);
+  assert.equal(nlkPages(undefined), null);
+});
+
+test("KDC → 장르", () => {
+  assert.equal(kdcGenre("813.7"), "소설");
+  assert.equal(kdcGenre("814.6"), "에세이");
+  assert.equal(kdcGenre("811"), "시");
+  assert.equal(kdcGenre("325.04"), "사회과학");
+  assert.equal(kdcGenre("8"), "문학");
+  assert.equal(kdcGenre(""), null);
+  assert.equal(addCodeKdc("03810"), "810");
+  assert.equal(kdcGenre(addCodeKdc("13320")!), "사회과학");
+});
+
+test("국립중앙도서관 응답 정리", () => {
+  const info = fromNlk({
+    TITLE: "예시 책 - 부제",
+    AUTHOR: "홍길동 지음",
+    PUBLISHER: "어느출판사",
+    EA_ISBN: "9788901299365",
+    PAGE: "412 p.",
+    KDC: "",
+    EA_ADD_CODE: "03320",
+    TITLE_URL: "http://cover.nl.go.kr/a.jpg",
+    REAL_PUBLISH_DATE: "20251020",
+  });
+  assert.equal(info.pages, 412);
+  assert.equal(info.genre, "사회과학");
+  assert.equal(info.author, "홍길동");
+  assert.equal(info.pubDate, "2025-10-20");
+  assert.equal(info.cover, "https://cover.nl.go.kr/a.jpg");
+});

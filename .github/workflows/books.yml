@@ -25,11 +25,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: 카카오·구글 북스로 책 정보 채우기
+      - name: 카카오·국립중앙도서관·구글 북스로 책 정보 채우기
         run: npm run books-sync
         env:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          NL_CERT_KEY: ${{ secrets.NL_CERT_KEY }}
           GOOGLE_BOOKS_KEY: ${{ secrets.GOOGLE_BOOKS_KEY }}
       - name: 책등 서재 위젯 만들기
         run: npm run shelf-build
