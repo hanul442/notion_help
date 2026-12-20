@@ -1,9 +1,9 @@
 import { PERIOD, TIME_ZONE, WEEK_LOOKBACK_DAYS } from "./config.ts";
 
-export type PeriodKind = "year" | "quarter" | "month" | "week";
+export type PeriodKind = "year" | "quarter" | "month" | "week" | "day";
 export interface Period {
   kind: PeriodKind;
-  key: string; // "2026" | "2026 Q4" | "2026-12" | "2026-W51"
+  key: string; // "2026" | "2026 Q4" | "2026-12" | "2026-W51" | "2026-12-20"
   start: string; // YYYY-MM-DD
   end: string; // YYYY-MM-DD
   label: string; // ᴘᴇʀɪᴏᴅ select 값
@@ -86,6 +86,11 @@ export function weekPeriod(date: string): Period {
     label: PERIOD.week,
     parentKey: monthPeriod(thursday).key,
   };
+}
+
+/** 매일 회고 하루. 이름은 날짜(2026-12-20), 위 회고는 그 날이 속한 주예요. */
+export function dayPeriod(date: string): Period {
+  return { kind: "day", key: date, start: date, end: date, label: PERIOD.day, parentKey: weekPeriod(date).key };
 }
 
 /** 날짜 하나가 속한 년·분기·달, 위에서 아래 순서. */

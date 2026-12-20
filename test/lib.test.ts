@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPlan, completedFolders, dayLinks, keyFromPeriod, monthPeriod, quarterPeriod, toLocalDate, weekChain, weekPeriod } from "../src/lib.ts";
+import { buildPlan, completedFolders, dayLinks, dayPeriod, keyFromPeriod, monthPeriod, quarterPeriod, toLocalDate, weekChain, weekPeriod } from "../src/lib.ts";
 
 test("기간 키와 날짜 범위", () => {
   assert.deepEqual(
@@ -134,4 +134,13 @@ test("매일 회고는 위 회고가 비었을 때만 그 주에", () => {
     ]),
     [{ id: "a", weekKey: "2026-W51" }],
   );
+});
+
+test("매일 회고 하루는 날짜 이름, 그 주 아래", () => {
+  assert.deepEqual(
+    { ...dayPeriod("2026-12-20") },
+    { kind: "day", key: "2026-12-20", start: "2026-12-20", end: "2026-12-20", label: "ᴅᴀʏ", parentKey: "2026-W51" },
+  );
+  // 해를 넘는 주: 2026-12-31(목)은 2026-W53
+  assert.equal(dayPeriod("2027-01-01").parentKey, "2026-W53");
 });

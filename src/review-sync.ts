@@ -1,7 +1,7 @@
 /**
  * 완료된 ᴛᴀꜱᴋꜱ·ꜰᴏʟᴅᴇʀ를 ʀᴇᴠɪᴇᴡ DB의 년·분기·달·주 페이지에 연결해요.
  * 이번 주 회고 페이지를 만들고, 마감 태스크(ᴘʟᴀɴɴᴇᴅ)를 달·주에 걸어 실행률을 보이게 하고,
- * 매일 회고를 그 주 회고 아래에 붙여요.
+ * 오늘 매일 회고 페이지를 만들고(이미 있으면 그대로), 매일 회고를 그 주 회고 아래에 붙여요.
  *
  * 환경 변수
  *   NOTION_TOKEN  노션 내부 통합 토큰 (ᴅᴀᴛᴀʙᴀꜱᴇ 페이지에 연결돼 있어야 해요)
@@ -18,6 +18,7 @@ import {
   addDays,
   buildPlan,
   dayLinks,
+  dayPeriod,
   keyFromPeriod,
   monthPeriod,
   normId,
@@ -87,7 +88,7 @@ async function createReview(p: Period, parentId: string | undefined): Promise<st
   const properties: Parameters<typeof notion.pages.create>[0]["properties"] = {
     [P.review.name]: { title: [{ text: { content: p.key } }] },
     [P.review.period]: { select: { name: p.label } },
-    [P.review.date]: { date: { start: p.start, end: p.end } },
+    [P.review.date]: { date: { start: p.start, end: p.kind === "day" ? null : p.end } },
   };
   if (parentId) properties[P.review.upper] = { relation: [{ id: parentId }] };
   if (DRY) {
@@ -169,7 +170,7 @@ async function main() {
   }
 
   // 년 → 분기 → 달 → 주 순서로 없는 페이지 만들기
-  const order = { year: 0, quarter: 1, month: 2, week: 3 } as const;
+  const order = { year: 0, quarter: 1, month: 2, week: 3, day: 4 } as const;
   const idByKey = new Map<string, string>();
   for (const [k, pg] of reviewByKey) idByKey.set(k, pg.id);
   const needed = [...plan.periods.values()].sort((a, b) => order[a.kind] - order[b.kind] || a.key.localeCompare(b.key));
@@ -193,7 +194,6 @@ async function main() {
     }
   }
 
-  // 매일 회고 → 그 주 회고 (ᴜᴘᴘᴇʀ ʀᴇᴠɪᴇᴡ 가 비어 있을 때만)
   const days = reviewPages
     .filter((pg) => prop(pg, P.review.period, "select").select?.name === PERIOD.day)
     .map((pg) => ({
@@ -201,6 +201,14 @@ async function main() {
       date: prop(pg, P.review.date, "date").date?.start?.slice(0, 10) ?? null,
       hasUpper: prop(pg, P.review.upper, "relation").relation.length > 0,
     }));
+
+  // 오늘 매일 회고: 없으면 매일 회고 템플릿으로 만들고 이번 주 회고 아래에 붙여요
+  if (!days.some((d) => d.date === today)) {
+    const day = dayPeriod(today);
+    await createReview(day, idByKey.get(day.parentKey!));
+  }
+
+  // 매일 회고 → 그 주 회고 (ᴜᴘᴘᴇʀ ʀᴇᴠɪᴇᴡ 가 비어 있을 때만)
   for (const { id, weekKey } of dayLinks(days)) {
     const weekId = idByKey.get(weekKey);
     if (!weekId) continue; // 그 주 회고가 없으면 그대로 둬요

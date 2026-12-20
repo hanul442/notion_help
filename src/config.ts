@@ -40,6 +40,7 @@ export const TEMPLATE = {
   quarter: "438a6db0-0390-814b-9e6c-f66b2462e13c",
   month: "438a6db0-0390-819c-9634-dcf2c2188dbd",
   week: "438a6db0-0390-81e0-974e-c2c1472f1634",
+  day: "438a6db0-0390-816b-aa85-ed1c08e3ee1b",
 } as const;
 
 /** 지난 주 회고 페이지는 이 기간 안의 주만 새로 만들어요. */
