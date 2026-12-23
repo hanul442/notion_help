@@ -18,7 +18,7 @@ npm run dev
 
 ## 배포 (Vercel)
 
-1. vercel.com/new 에서 이 레포를 고르고 Deploy를 눌러요. 설정은 기본값 그대로(Vite)면 돼요.
+1. vercel.com/new 에서 notion_help 레포를 고르고, Root Directory를 `life-planner`로 바꾼 뒤 Deploy를 눌러요. 나머지는 기본값(Vite) 그대로면 돼요.
 2. Supabase 대시보드 > Authentication > URL Configuration의 Site URL을 배포된 주소로 바꿔요. 확인 메일 링크가 앱으로 돌아오게 하려는 거예요.
 
 ## 테스트
