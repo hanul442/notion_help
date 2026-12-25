@@ -1,4 +1,4 @@
-import { TIME_ZONE } from "./schema";
+export const TIME_ZONE = "Asia/Seoul";
 
 /** 노션 날짜(날짜만 또는 시각 포함)나 Date를 서울 기준 YYYY-MM-DD로 바꿔요. */
 export function localDay(value: string | Date): string {
@@ -14,3 +14,19 @@ export function localDay(value: string | Date): string {
 }
 
 export const dayNumber = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86_400_000;
+
+export function addDays(d: string, n: number): string {
+  const t = new Date((dayNumber(d) + n) * 86_400_000);
+  return t.toISOString().slice(0, 10);
+}
+
+/** 월요일 = 0 */
+export const weekday = (d: string) => (new Date(dayNumber(d) * 86_400_000).getUTCDay() + 6) % 7;
+export const weekStart = (d: string) => addDays(d, -weekday(d));
+export const monthKey = (d: string) => d.slice(0, 7);
+
+export function range(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}

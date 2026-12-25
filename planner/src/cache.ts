@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import type { Snapshot } from "./snapshot";
+import type { Snapshot, StatPoint } from "../shared/types";
 
 /**
  * 캐시 규칙
@@ -7,17 +7,28 @@ import type { Snapshot } from "./snapshot";
  * - 묶음이 FRESH_MS 보다 오래됐으면 응답은 그대로 주고 뒤에서 새로 읽어요.
  * - 5분 크론이 미리 새로 읽어 둬요.
  * - 화면에서 고친 건 노션에 쓴 뒤 KV 묶음도 바로 고쳐요.
+ * - 상태별 개수 기록(history)은 따로 두고 하루 한 번만 더해요.
  */
-export const KEY = "snapshot:v1";
+export const KEY = "snapshot:v2";
+export const HISTORY_KEY = "history:v1";
 const LOCK = "snapshot:refreshing";
 export const FRESH_MS = 60_000;
 
 export async function readSnapshot(env: Env): Promise<Snapshot | null> {
-  return (await env.CACHE.get<Snapshot>(KEY, "json")) ?? null;
+  const s = await env.CACHE.get<Snapshot>(KEY, "json");
+  return s && s.version === 2 ? s : null;
 }
 
 export async function writeSnapshot(env: Env, s: Snapshot) {
   await env.CACHE.put(KEY, JSON.stringify(s));
+}
+
+export async function readHistory(env: Env): Promise<StatPoint[]> {
+  return (await env.CACHE.get<StatPoint[]>(HISTORY_KEY, "json")) ?? [];
+}
+
+export async function writeHistory(env: Env, h: StatPoint[]) {
+  await env.CACHE.put(HISTORY_KEY, JSON.stringify(h));
 }
 
 export const isStale = (s: Snapshot, now = Date.now()) => now - Date.parse(s.builtAt) > FRESH_MS;

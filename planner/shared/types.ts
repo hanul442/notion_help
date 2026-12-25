@@ -1,0 +1,93 @@
+// 화면과 Worker가 같이 쓰는 데이터 모양이에요.
+
+export type Size = "xs" | "s" | "m" | "l" | "xl";
+/** 노션 ꜱᴛᴀᴛᴇ 칸에 고르는 값. 기한초과·연기·늦은 완료는 고르지 않고 계산해요. */
+export type State = "보관함" | "할 일" | "진행 중" | "막힘" | "완료" | "취소";
+export const STATES: State[] = ["보관함", "할 일", "진행 중", "막힘", "완료", "취소"];
+
+export const HABIT_KEYS = ["water", "read", "longform", "english", "workout"] as const;
+export type HabitKey = (typeof HABIT_KEYS)[number];
+export const HABIT_LABEL: Record<HabitKey, string> = {
+  water: "물",
+  read: "독서",
+  longform: "롱폼",
+  english: "영어",
+  workout: "운동",
+};
+
+/** 웹에서 보여 주는 크기 이름 (노션 값은 xꜱ~xʟ 그대로) */
+export const SIZE_LABEL: Record<Size, string> = { xs: "S1", s: "S2", m: "S3", l: "S5", xl: "S8" };
+export const SIZE_ORDER: Size[] = ["xs", "s", "m", "l", "xl"];
+
+export interface Area {
+  id: string;
+  name: string;
+}
+export interface Folder {
+  id: string;
+  name: string;
+  goal: string;
+  areaId: string | null;
+  parentId: string | null;
+  start: string | null;
+  end: string | null;
+  habits: boolean;
+}
+export interface Task {
+  id: string;
+  name: string;
+  createdAt: string; // YYYY-MM-DD
+  state: State | null; // 노션 ꜱᴛᴀᴛᴇ 원래 값 (비어 있을 수 있음)
+  now: boolean;
+  deadline: string | null;
+  firstDeadline: string | null;
+  completedAt: string | null;
+  size: Size | null;
+  folderId: string | null;
+  areaId: string | null;
+  parentId: string | null;
+}
+export interface Memo {
+  id: string;
+  name: string;
+  type: string | null;
+  createdAt: string;
+  folderId: string | null;
+}
+export interface DayReview {
+  id: string;
+  date: string;
+  keep: string;
+  problem: string;
+  try: string;
+  habits: Record<HabitKey, boolean>;
+}
+/** 하루 한 번 KV에 쌓는 상태별 개수 */
+export interface StatPoint {
+  date: string;
+  inbox: number;
+  todo: number;
+  doing: number;
+  blocked: number;
+  overdue: number;
+  done: number; // 그날까지 끝낸 누적
+}
+export interface Snapshot {
+  version: 2;
+  builtAt: string;
+  today: string;
+  areas: Area[];
+  folders: Folder[];
+  tasks: Task[];
+  memos: Memo[];
+  days: DayReview[]; // 최근 1년 매일 회고 (날짜 오름차순)
+  history: StatPoint[];
+}
+
+/** 붙여넣기 분류 한 줄 */
+export interface CaptureItem {
+  text: string;
+  kind: "task" | "memo";
+  folderId: string | null;
+  source: "rule" | "ai" | "none";
+}

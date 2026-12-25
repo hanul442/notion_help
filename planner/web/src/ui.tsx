@@ -1,0 +1,275 @@
+import { useState, type ReactNode } from "react";
+import { HABIT_KEYS, HABIT_LABEL, SIZE_LABEL, SIZE_ORDER, STATES, type CaptureItem, type Folder, type Snapshot, type Task } from "../../shared/types";
+import { isDone, isOverdue, isPostponed, stateOf } from "../../shared/analytics";
+import { dayNumber } from "../../shared/dates";
+import type { Store } from "./store";
+
+// ── 아이콘 ──
+const paths: Record<string, string> = {
+  home: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
+  folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  repeat: "M4 12V9a3 3 0 0 1 3-3h11l-3-3M20 12v3a3 3 0 0 1-3 3H6l3 3",
+  sliders: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4",
+  chart: "M4 19h16M7 16V10M12 16V6M17 16v-4",
+  book: "M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h10",
+  dots: "M5 12h.01M12 12h.01M19 12h.01",
+  plus: "M12 5v14M5 12h14",
+  check: "M5 12l5 5 9-10",
+  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
+  sun: "M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+  clip: "M9 4h6v3H9zM7 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1M12 11v6M9 14h6",
+  back: "M15 5l-7 7 7 7",
+  x: "M6 6l12 12M18 6 6 18",
+};
+export const Icon = ({ name, size }: { name: string; size?: number }) => (
+  <svg className="ico" viewBox="0 0 24 24" style={size ? { width: size, height: size } : undefined} aria-hidden="true">
+    <path d={paths[name]} />
+  </svg>
+);
+
+// ── 날짜 글자 ──
+const WD = ["월", "화", "수", "목", "금", "토", "일"];
+export const fmtDay = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+export const fmtLong = (d: string) => {
+  const w = (new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7;
+  return `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일 ${WD[w]}요일`;
+};
+export const wd = (d: string) => WD[(new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7];
+export function dueText(t: Task, today: string): { text: string; cls: string } | null {
+  if (!t.deadline) return null;
+  const diff = dayNumber(t.deadline) - dayNumber(today);
+  if (isDone(t)) return { text: fmtDay(t.deadline), cls: "faint" };
+  if (diff < 0) return { text: `${-diff}일 늦음`, cls: "bad" };
+  if (diff === 0) return { text: "오늘", cls: "warn" };
+  if (diff === 1) return { text: "내일", cls: "warn" };
+  return { text: diff <= 7 ? `${diff}일 남음` : fmtDay(t.deadline), cls: "muted" };
+}
+export const notionUrl = (id: string) => `https://www.notion.so/${id.replace(/-/g, "")}`;
+export const pct = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
+
+// ── 할 일 한 줄 ──
+export function TaskRow({ t, store, today, folders, onOpen, extra }: { t: Task; store: Store; today: string; folders?: Folder[]; onOpen: (t: Task) => void; extra?: ReactNode }) {
+  const done = isDone(t);
+  const due = dueText(t, today);
+  const folder = folders?.find((f) => f.id === t.folderId);
+  return (
+    <div className={`row${done ? " done" : ""}`}>
+      <button className={`check${done ? " on" : ""}`} aria-label={done ? "완료 취소" : "완료"} onClick={() => store.patchTask(t.id, { done: !done })}>
+        {done && <Icon name="check" size={16} />}
+      </button>
+      <div className="grow" role="button" tabIndex={0} onClick={() => onOpen(t)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onOpen(t)} style={{ cursor: "pointer" }}>
+        <div className="title">{t.name || "(이름 없음)"}</div>
+        <div className="meta">
+          {[folder?.name, t.size ? SIZE_LABEL[t.size] : null, stateOf(t) !== "할 일" && !done ? stateOf(t) : null].filter(Boolean).join(" · ")}
+          {due && <span className={due.cls}>{(folder || t.size ? " · " : "") + due.text}</span>}
+          {isPostponed(t) && !done && <span className="warn"> · 연기됨</span>}
+        </div>
+      </div>
+      {extra}
+    </div>
+  );
+}
+
+// ── 할 일 고치기 시트 ──
+export function TaskSheet({ t, snap, store, onClose }: { t: Task; snap: Snapshot; store: Store; onClose: () => void }) {
+  const task = snap.tasks.find((x) => x.id === t.id) ?? t;
+  const st = stateOf(task);
+  const folders = snap.folders.filter((f) => !f.habits).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  return (
+    <Sheet onClose={onClose} title={task.name || "(이름 없음)"}>
+      <div className="field">
+        <label>상태</label>
+        <div className="chips">
+          {STATES.map((s) => (
+            <button key={s} className={`chip${st === s ? " on" : ""}`} onClick={() => store.patchTask(task.id, { state: s })}>
+              {s}
+            </button>
+          ))}
+        </div>
+        {isOverdue(task, snap.today) && <div className="bad" style={{ fontSize: 12, marginTop: 6 }}>마감이 지났어요.</div>}
+      </div>
+      <div className="field">
+        <label>지금 할 것</label>
+        <button className={`chip${task.now ? " on" : ""}`} onClick={() => store.patchTask(task.id, { now: !task.now })}>
+          {task.now ? "지금 할 것에 있어요" : "지금 할 것에 넣기"}
+        </button>
+      </div>
+      <div className="field">
+        <label htmlFor="due">마감{task.firstDeadline && task.firstDeadline !== task.deadline ? ` (처음 마감 ${fmtDay(task.firstDeadline)})` : ""}</label>
+        <input id="due" type="date" value={task.deadline ?? ""} onChange={(e) => store.patchTask(task.id, { deadline: e.target.value || null })} />
+      </div>
+      <div className="field">
+        <label>크기</label>
+        <div className="chips">
+          {SIZE_ORDER.map((s) => (
+            <button key={s} className={`chip${task.size === s ? " on" : ""}`} onClick={() => store.patchTask(task.id, { size: task.size === s ? null : s })}>
+              {SIZE_LABEL[s]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor="fd">폴더</label>
+        <select id="fd" value={task.folderId ?? ""} onChange={(e) => store.patchTask(task.id, { folderId: e.target.value || null })}>
+          <option value="">폴더 없음</option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div style={{ display: "flex", gap: 8, justifyContent: "space-between", marginTop: 8 }}>
+        <a className="btn ghost" href={notionUrl(task.id)} target="_blank" rel="noreferrer">
+          노션에서 열기
+        </a>
+        <button className="btn primary" onClick={onClose}>
+          닫기
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 12 }}>
+          <h3>{title}</h3>
+          <button className="iconbtn" aria-label="닫기" onClick={onClose}>
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ── 오늘 습관 체크 ──
+export function HabitToggles({ snap, store }: { snap: Snapshot; store: Store }) {
+  const today = snap.days.find((d) => d.date === snap.today);
+  if (!today) return <div className="empty">오늘 회고 페이지가 아직 없어요. 자정에 만들어지면 여기서 체크할 수 있어요.</div>;
+  return (
+    <div className="chips">
+      {HABIT_KEYS.map((k) => (
+        <button key={k} className={`chip${today.habits[k] ? " on" : ""}`} aria-pressed={today.habits[k]} onClick={() => store.toggleHabit(k, !today.habits[k])}>
+          {today.habits[k] ? "✓ " : ""}
+          {HABIT_LABEL[k]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ── 수집: 붙여넣기 → 나누기 → 확인 → 넣기 ──
+export function CaptureSheet({ snap, store, onClose }: { snap: Snapshot; store: Store; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [items, setItems] = useState<CaptureItem[] | null>(null);
+  const [ai, setAi] = useState<string>("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const folders = snap.folders.filter((f) => !f.habits).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+
+  const split = async () => {
+    if (!text.trim()) {
+      setErr("붙여넣을 내용을 먼저 적어 주세요.");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await store.classify(text);
+      setItems(r.items);
+      setAi(r.ai === "used" ? "무료 AI와 규칙으로 나눴어요. 틀린 것만 고쳐 주세요." : r.ai === "skipped" ? "규칙만으로 다 나눴어요." : "AI가 지금 안 돼서 규칙으로만 나눴어요. 못 정한 줄은 할 일로 보관함에 들어가요.");
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    if (!items?.length) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await store.commit(items.map(({ text, kind, folderId }) => ({ text, kind, folderId })));
+      if (r.failed) setErr(`${r.failed}줄은 넣지 못했어요. 다시 시도해 주세요.`);
+      else onClose();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const set = (i: number, p: Partial<CaptureItem>) => setItems((xs) => xs!.map((x, j) => (j === i ? { ...x, ...p } : x)));
+
+  return (
+    <Sheet title="떠오른 것 넣기" onClose={onClose}>
+      {!items ? (
+        <>
+          <div className="field">
+            <label htmlFor="cap">종이에 적은 걸 그대로 붙여넣어요. 한 줄에 하나씩.</label>
+            <textarea id="cap" rows={8} value={text} aria-describedby="cap-err" onChange={(e) => (setText(e.target.value), setErr(""))} placeholder={"- 통계 2주차 문제 풀기\n#포트폴리오 빨간 칸 채우기\n그래프 보는 게 동기부여인 듯"} />
+            <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+              줄 앞에 "-"를 쓰면 할 일, "*"를 쓰면 메모예요. "#폴더이름"을 쓰면 그 폴더로 가요.
+            </div>
+          </div>
+          <div id="cap-err" className="bad" aria-live="polite" style={{ fontSize: 13, minHeight: 18 }}>
+            {err}
+          </div>
+          <button className="btn primary" style={{ width: "100%" }} disabled={busy} onClick={split}>
+            {busy ? "나누는 중…" : "나누기"}
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
+            {ai}
+          </div>
+          {items.map((it, i) => (
+            <div key={i} className="row" style={{ alignItems: "flex-start", flexDirection: "column", gap: 6 }}>
+              <input type="text" aria-label="내용" value={it.text} onChange={(e) => set(i, { text: e.target.value })} />
+              <div style={{ display: "flex", gap: 6, width: "100%", alignItems: "center" }}>
+                <div className="chips" style={{ flex: "none" }}>
+                  <button className={`chip${it.kind === "task" ? " on" : ""}`} onClick={() => set(i, { kind: "task" })}>
+                    할 일
+                  </button>
+                  <button className={`chip${it.kind === "memo" ? " on" : ""}`} onClick={() => set(i, { kind: "memo" })}>
+                    메모
+                  </button>
+                </div>
+                <select aria-label="폴더" value={it.folderId ?? ""} onChange={(e) => set(i, { folderId: e.target.value || null })}>
+                  <option value="">폴더 없음</option>
+                  {folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+                <button className="iconbtn" aria-label="이 줄 빼기" onClick={() => setItems((xs) => xs!.filter((_, j) => j !== i))}>
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+            </div>
+          ))}
+          <div className="bad" aria-live="polite" style={{ fontSize: 13, minHeight: 18 }}>
+            {err}
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn" onClick={() => setItems(null)}>
+              다시 붙여넣기
+            </button>
+            <button className="btn primary" style={{ flex: 1 }} disabled={busy || !items.length} onClick={save}>
+              {busy ? "넣는 중…" : `${items.length}개 넣기`}
+            </button>
+          </div>
+          <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+            할 일은 보관함으로, 메모는 메모 DB로 들어가요. 관리 화면에서 정리할 수 있어요.
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}

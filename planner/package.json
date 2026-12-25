@@ -5,15 +5,26 @@
   "type": "module",
   "description": "한 걸음 플래너: Cloudflare Worker(화면 + 노션 중계) + 노션 DB",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "dev": "vite",
+    "dev:worker": "wrangler dev",
+    "build": "vite build",
+    "deploy": "vite build && wrangler deploy",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "test": "vitest run",
+    "build:demo": "vite build --mode demo --base ./ --outDir ../dist-demo"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251201.0",
     "typescript": "^5.9.0",
     "vitest": "^4.0.0",
-    "wrangler": "^4.50.0"
+    "wrangler": "^4.50.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "vite": "^8.0.0"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   }
 }

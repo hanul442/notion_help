@@ -26,10 +26,13 @@ export const folderPage = (id: string, o: { name: string; parent?: string; start
 
 export const taskPage = (
   id: string,
-  o: { name: string; folder?: string; done?: string | null; deadline?: string | null; now?: boolean; size?: string },
+  o: { name: string; folder?: string; done?: string | null; deadline?: string | null; first?: string | null; now?: boolean; size?: string; state?: string | null; created?: string },
 ) => ({
   id,
+  created_time: o.created ?? "2026-12-01T00:00:00.000Z",
   properties: {
+    [P.tasks.state]: tSelect(o.state ?? null),
+    [P.tasks.firstDeadline]: tDate(o.first ?? null),
     [P.tasks.name]: tTitle(o.name),
     [P.tasks.now]: tCheck(o.now ?? false),
     [P.tasks.deadline]: tDate(o.deadline ?? null),
@@ -50,5 +53,16 @@ export const dayReviewPage = (id: string, date: string, habits: Partial<Record<k
     [P.review.problem]: tText(""),
     [P.review.try]: tText(""),
     ...Object.fromEntries(Object.entries(HABITS).map(([k, p]) => [p, tCheck(habits[k as keyof typeof HABITS] ?? false)])),
+  },
+});
+
+export const memoPage = (id: string, name: string, folder?: string) => ({
+  id,
+  created_time: "2026-12-20T00:00:00.000Z",
+  properties: {
+    [P.memo.name]: tTitle(name),
+    [P.memo.type]: tSelect("아이디어"),
+    [P.memo.folder]: tRel(folder ? [folder] : []),
+    [P.memo.done]: tCheck(false),
   },
 });
