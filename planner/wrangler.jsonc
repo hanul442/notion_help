@@ -1,0 +1,30 @@
+// Cloudflare Worker 하나가 화면(public/)과 노션 중계(/api/*)를 같이 맡아요.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hangeoreum-planner",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // 잠금이 안 걸리는 미리보기 주소는 만들지 않아요.
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // /api 요청은 화면 파일보다 Worker가 먼저 받아요.
+    "run_worker_first": ["/api/*"]
+  },
+  "kv_namespaces": [
+    // `npx wrangler kv namespace create CACHE` 로 만든 id를 넣어요.
+    { "binding": "CACHE", "id": "REPLACE_WITH_KV_ID" }
+  ],
+  "triggers": {
+    // 5분마다 노션을 미리 읽어 캐시를 새로 채워요 (하루 KV 쓰기 288번, 무료 한도 1,000번).
+    "crons": ["*/5 * * * *"]
+  }
+  // 설정값은 모두 비밀값으로 넣어요 (레포가 공개라서 메일 주소 등을 파일에 두지 않아요).
+  //   npx wrangler secret put NOTION_TOKEN
+  //   npx wrangler secret put ACCESS_TEAM_DOMAIN   예: hanseo.cloudflareaccess.com
+  //   npx wrangler secret put ACCESS_AUD           Access 앱의 Application Audience (AUD) 태그
+  //   npx wrangler secret put ALLOWED_EMAILS       들어올 메일 (쉼표로 여러 개)
+}
