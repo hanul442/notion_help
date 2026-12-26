@@ -1,0 +1,12 @@
+{
+  "name": "한 걸음",
+  "short_name": "한 걸음",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111312",
+  "theme_color": "#111312",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

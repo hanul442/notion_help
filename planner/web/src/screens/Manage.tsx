@@ -1,0 +1,206 @@
+import { useState } from "react";
+import { energyOf, isDone, isOverdue, isPostponed, stateOf } from "../../../shared/analytics";
+import { addDays, weekday } from "../../../shared/dates";
+import type { State, Task } from "../../../shared/types";
+import { fmtDay, notionUrl, TaskRow } from "../ui";
+import { AddTask } from "./Projects";
+import type { ScreenProps } from "../App";
+
+type Tab = "inbox" | "board" | "late" | "folders";
+const BOARD: State[] = ["할 일", "진행 중", "막힘", "완료"];
+const NEXT: Partial<Record<State, State>> = { "할 일": "진행 중", "진행 중": "완료", "막힘": "진행 중" };
+
+export function Manage({ snap, store, openTask }: ScreenProps) {
+  const [tab, setTab] = useState<Tab>("inbox");
+  const [energy, setEnergy] = useState<"all" | "big" | "small">("all");
+  const [col, setCol] = useState<State>("할 일");
+  const { tasks, today } = snap;
+  const inbox = tasks.filter((t) => stateOf(t) === "보관함");
+  const overdue = tasks.filter((t) => isOverdue(t, today)).sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? ""));
+  const postponed = tasks.filter((t) => isPostponed(t) && !isDone(t) && stateOf(t) !== "취소");
+  const folders = snap.folders.filter((f) => !f.habits).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  const byEnergy = (t: Task) => energy === "all" || energyOf(t) === energy;
+  const inCol = (s: State) =>
+    tasks
+      .filter((t) => stateOf(t) === s && byEnergy(t))
+      .filter((t) => s !== "완료" || (t.completedAt ?? "") >= addDays(today, -6))
+      .sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
+
+  return (
+    <>
+      <div className="seg" role="tablist">
+        {(
+          [
+            ["inbox", `보관함 ${inbox.length}`],
+            ["board", "상태 보드"],
+            ["late", `기한초과·연기 ${overdue.length + postponed.length}`],
+            ["folders", "분야·폴더"],
+          ] as [Tab, string][]
+        ).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+            {l}
+          </button>
+        ))}
+      </div>
+
+      {tab === "inbox" && (
+        <div className="card">
+          <h2>
+            보관함 <small>붙여넣기로 들어온 할 일이에요. 폴더를 정하고 할 일로 옮겨요.</small>
+          </h2>
+          {inbox.length === 0 && <div className="empty">보관함이 비었어요. 다 정리했어요.</div>}
+          {inbox.map((t) => (
+            <div key={t.id}>
+              <TaskRow t={t} store={store} today={today} folders={snap.folders} onOpen={openTask} />
+              <div style={{ display: "flex", gap: 6, paddingBottom: 10, borderBottom: "1px solid var(--line)" }}>
+                <select aria-label="폴더" value={t.folderId ?? ""} onChange={(e) => store.patchTask(t.id, { folderId: e.target.value || null })}>
+                  <option value="">폴더 없음</option>
+                  {folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+                <button className="btn small" onClick={() => store.patchTask(t.id, { state: "할 일" })}>
+                  할 일로
+                </button>
+                <button className="btn small" onClick={() => store.patchTask(t.id, { state: "할 일", now: true })}>
+                  지금
+                </button>
+                <button className="btn small ghost" onClick={() => store.patchTask(t.id, { state: "취소" })}>
+                  버리기
+                </button>
+              </div>
+            </div>
+          ))}
+          {inbox.length > 1 && (
+            <button className="btn" style={{ marginTop: 10 }} onClick={() => inbox.forEach((t) => store.patchTask(t.id, { state: "할 일" }))}>
+              모두 할 일로 옮기기
+            </button>
+          )}
+        </div>
+      )}
+
+      {tab === "board" && (
+        <>
+          <div className="chips" style={{ marginBottom: 10 }}>
+            {(
+              [
+                ["all", "전부"],
+                ["big", "에너지 많은 날 · S5·S8"],
+                ["small", "쉬엄쉬엄 · S1·S2"],
+              ] as const
+            ).map(([k, l]) => (
+              <button key={k} className={`chip${energy === k ? " on" : ""}`} onClick={() => setEnergy(k)}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <div className="seg mobile-only" style={{ display: "flex" }}>
+            {BOARD.map((s) => (
+              <button key={s} className={col === s ? "on" : ""} onClick={() => setCol(s)}>
+                {s} {inCol(s).length}
+              </button>
+            ))}
+          </div>
+          <div className="board">
+            {BOARD.map((s) => (
+              <div key={s} className="card board-col" data-on={col === s} style={{ alignSelf: "start" }}>
+                <h2>
+                  {s} <small>{inCol(s).length}{s === "완료" ? " · 최근 7일" : ""}</small>
+                </h2>
+                {inCol(s).length === 0 && <div className="empty">비어 있어요.</div>}
+                {inCol(s).map((t) => (
+                  <TaskRow
+                    key={t.id}
+                    t={t}
+                    store={store}
+                    today={today}
+                    folders={snap.folders}
+                    onOpen={openTask}
+                    extra={
+                      NEXT[s] ? (
+                        <button className="btn small" aria-label={`${NEXT[s]}로 옮기기`} onClick={() => store.patchTask(t.id, { state: NEXT[s] })}>
+                          → {NEXT[s]}
+                        </button>
+                      ) : null
+                    }
+                  />
+                ))}
+                {s === "할 일" && <AddTask store={store} />}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {tab === "late" && (
+        <div className="grid two">
+          <div className="card">
+            <h2>
+              기한초과 <small>{overdue.length}개</small>
+            </h2>
+            {overdue.length === 0 && <div className="empty">마감 지난 일이 없어요.</div>}
+            {overdue.map((t) => (
+              <TaskRow
+                key={t.id}
+                t={t}
+                store={store}
+                today={today}
+                folders={snap.folders}
+                onOpen={openTask}
+                extra={
+                  <button className="btn small" onClick={() => store.patchTask(t.id, { deadline: addDays(today, 6 - weekday(today)) })}>
+                    이번 주 일요일로
+                  </button>
+                }
+              />
+            ))}
+          </div>
+          <div className="card">
+            <h2>
+              연기된 일 <small>처음 마감보다 밀린 것</small>
+            </h2>
+            {postponed.length === 0 && <div className="empty">연기된 일이 없어요.</div>}
+            {postponed.map((t) => (
+              <TaskRow key={t.id} t={t} store={store} today={today} folders={snap.folders} onOpen={openTask} extra={<span className="tag amber">{fmtDay(t.firstDeadline!)} → {fmtDay(t.deadline!)}</span>} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === "folders" && (
+        <div className="grid two">
+          {snap.areas.map((a) => {
+            const fs = folders.filter((f) => f.areaId === a.id && !f.parentId);
+            return (
+              <div className="card" key={a.id}>
+                <h2>
+                  {a.name} <small>폴더 {fs.length}</small>
+                </h2>
+                {fs.length === 0 && <div className="empty">폴더가 없어요.</div>}
+                {fs.map((f) => {
+                  const mine = tasks.filter((t) => t.folderId === f.id);
+                  return (
+                    <div className="row" key={f.id}>
+                      <div className="grow">
+                        <div className="title">{f.name}</div>
+                        <div className="meta">
+                          할 일 {mine.filter((t) => !isDone(t) && stateOf(t) !== "취소").length} · 끝낸 일 {mine.filter(isDone).length}
+                          {f.end ? ` · 마감 ${fmtDay(f.end)}` : ""}
+                        </div>
+                      </div>
+                      <a className="btn small ghost" href={notionUrl(f.id)} target="_blank" rel="noreferrer">
+                        노션에서 고치기
+                      </a>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
