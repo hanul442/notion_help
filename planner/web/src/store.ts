@@ -1,18 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CaptureItem, HabitKey, Memo, Snapshot, Task } from "../../shared/types";
+import type { CaptureItem, HabitKey, Memo, PeriodReview, Snapshot, Task } from "../../shared/types";
+import { mergeResults, ruleClassify, splitLines } from "../../shared/classify";
 import { applyTaskPatch, type TaskPatch } from "../../shared/patch";
 import { localDay } from "../../shared/dates";
 import { store as ls } from "./storage";
 
 const LOCAL_KEY = "hangeoreum:snapshot";
+const OUTBOX_KEY = "hangeoreum:outbox";
+
+/** 신호가 없어서 서버에 닿지 못했을 때 */
+export class OfflineError extends Error {
+  constructor() {
+    super("지금 인터넷이 안 돼요.");
+  }
+}
+
+type CommitItem = { text: string; kind: "task" | "memo"; folderId: string | null };
+type CommitResult = { tasks: Task[]; memos: Memo[]; failed: number; failedIdx?: number[]; queued?: number };
+
+function readOutbox(): CommitItem[] {
+  try {
+    const v = JSON.parse(ls.get(OUTBOX_KEY) ?? "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+const writeOutbox = (items: CommitItem[]) => (items.length ? ls.set(OUTBOX_KEY, JSON.stringify(items)) : ls.remove(OUTBOX_KEY));
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    credentials: "same-origin",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new OfflineError();
+  }
   let data: any = null;
   try {
     data = await res.json();
@@ -24,7 +51,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 function loadLocal(): Snapshot | null {
   try {
     const s = JSON.parse(ls.get(LOCAL_KEY) ?? "null");
-    return s?.version === 2 ? s : null;
+    return s?.version === 4 ? s : null;
   } catch {
     return null;
   }
@@ -40,6 +67,8 @@ export function useStore() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const snapRef = useRef(snap);
+  const [outbox, setOutbox] = useState<CommitItem[]>(() => readOutbox());
+  const flushing = useRef(false);
 
   const setSnap = useCallback((next: Snapshot | ((s: Snapshot) => Snapshot)) => {
     setSnapState((prev) => {
@@ -63,12 +92,40 @@ export function useStore() {
     }
   }, [setSnap]);
 
+  /** 폰에 남겨 둔 수집 줄을 보내요. 못 보낸 줄은 그대로 남겨요. */
+  const flush = useCallback(async () => {
+    const items = readOutbox();
+    if (!items.length || flushing.current) return;
+    flushing.current = true;
+    try {
+      for (let i = 0; i < items.length; i += 50) {
+        const chunk = items.slice(i, i + 50);
+        const r = await call<CommitResult>("POST", "/api/capture/commit", { items: chunk });
+        setSnap((s) => ({ ...s, tasks: [...s.tasks, ...r.tasks], memos: [...r.memos, ...s.memos] }));
+        const keep = new Set(r.failedIdx ?? []);
+        const rest = [...chunk.filter((_, j) => keep.has(j)), ...items.slice(i + 50)];
+        writeOutbox(rest);
+        setOutbox(rest);
+        if (keep.size) break;
+      }
+    } catch {
+      // 아직 연결이 안 되면 다음에 다시 보내요.
+    } finally {
+      flushing.current = false;
+    }
+  }, [setSnap]);
+
   useEffect(() => {
-    void load();
-    const onShow = () => document.visibilityState === "visible" && void load();
+    void load().then(flush);
+    const onShow = () => document.visibilityState === "visible" && void load().then(flush);
+    const onOnline = () => void flush();
     document.addEventListener("visibilitychange", onShow);
-    return () => document.removeEventListener("visibilitychange", onShow);
-  }, [load]);
+    window.addEventListener("online", onOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [load, flush]);
 
   const fail = useCallback((e: unknown) => {
     setError((e as Error).message);
@@ -99,7 +156,17 @@ export function useStore() {
     const today = localDay(new Date());
     setSnap((s) => ({ ...s, days: s.days.map((d) => (d.date === today ? { ...d, habits: { ...d.habits, [key]: value } } : d)) }));
     try {
-      await call("PATCH", "/api/review/today", { habits: { [key]: value } });
+      const { review, tasks } = await call<{ review: Snapshot["days"][number]; tasks?: Task[] }>("PATCH", "/api/review/today", { habits: { [key]: value } });
+      setSnap((s) => {
+        // 습관 폴더 할 일(티어 점수용)은 서버가 돌려준 오늘 것으로 바꿔요.
+        const habitFolders = new Set(s.folders.filter((f) => f.habits).map((f) => f.id));
+        const keep = s.tasks.filter((t) => !(t.folderId && habitFolders.has(t.folderId) && t.completedAt === review.date));
+        return {
+          ...s,
+          days: s.days.some((d) => d.id === review.id) ? s.days.map((d) => (d.id === review.id ? review : d)) : [...s.days, review],
+          tasks: tasks ? [...keep, ...tasks] : s.tasks,
+        };
+      });
     } catch (e) {
       fail(e);
     }
@@ -109,19 +176,47 @@ export function useStore() {
     const today = localDay(new Date());
     setSnap((s) => ({ ...s, days: s.days.map((d) => (d.date === today ? { ...d, ...fields } : d)) }));
     try {
-      await call("PATCH", "/api/review/today", fields);
+      const { review } = await call<{ review: Snapshot["days"][number] }>("PATCH", "/api/review/today", fields);
+      setSnap((s) => ({ ...s, days: s.days.some((d) => d.id === review.id) ? s.days.map((d) => (d.id === review.id ? review : d)) : [...s.days, review] }));
     } catch (e) {
       fail(e);
     }
   }, [setSnap, fail]);
 
-  const classify = useCallback(async (text: string) => call<{ items: CaptureItem[]; ai: "used" | "skipped" | "failed" }>("POST", "/api/capture/classify", { text }), []);
+  const classify = useCallback(async (text: string): Promise<{ items: CaptureItem[]; ai: "used" | "skipped" | "failed" | "offline" }> => {
+    try {
+      return await call("POST", "/api/capture/classify", { text });
+    } catch (e) {
+      if (!(e instanceof OfflineError)) throw e;
+      // 신호가 없으면 폰에서 규칙으로만 나눠요.
+      const folders = snapRef.current?.folders ?? [];
+      return { items: mergeResults(splitLines(text).map((l) => ruleClassify(l, folders)), null), ai: "offline" };
+    }
+  }, []);
 
-  const commit = useCallback(async (items: { text: string; kind: "task" | "memo"; folderId: string | null }[]) => {
-    const r = await call<{ tasks: Task[]; memos: Memo[]; failed: number }>("POST", "/api/capture/commit", { items });
-    setSnap((s) => ({ ...s, tasks: [...s.tasks, ...r.tasks], memos: [...r.memos, ...s.memos] }));
-    return r;
+  const commit = useCallback(async (items: CommitItem[]): Promise<CommitResult> => {
+    try {
+      const r = await call<CommitResult>("POST", "/api/capture/commit", { items });
+      setSnap((s) => ({ ...s, tasks: [...s.tasks, ...r.tasks], memos: [...r.memos, ...s.memos] }));
+      return r;
+    } catch (e) {
+      if (!(e instanceof OfflineError)) throw e;
+      const next = [...readOutbox(), ...items];
+      writeOutbox(next);
+      setOutbox(next);
+      return { tasks: [], memos: [], failed: 0, queued: items.length };
+    }
   }, [setSnap]);
+
+  const savePeriod = useCallback(async (id: string, fields: Partial<Pick<PeriodReview, "keep" | "problem" | "try" | "highlight" | "score" | "done">>) => {
+    setSnap((s) => ({ ...s, periods: s.periods.map((p) => (p.id === id ? { ...p, ...fields } : p)) }));
+    try {
+      const { review } = await call<{ review: PeriodReview }>("PATCH", `/api/reviews/${id}`, fields);
+      setSnap((s) => ({ ...s, periods: s.periods.map((p) => (p.id === id ? review : p)) }));
+    } catch (e) {
+      fail(e);
+    }
+  }, [setSnap, fail]);
 
   const memoDone = useCallback(async (id: string) => {
     setSnap((s) => ({ ...s, memos: s.memos.filter((m) => m.id !== id) }));
@@ -132,7 +227,7 @@ export function useStore() {
     }
   }, [setSnap, fail]);
 
-  return { snap, loading, error, setError, reload: load, patchTask, addTask, toggleHabit, saveReview, classify, commit, memoDone };
+  return { snap, loading, error, setError, reload: load, patchTask, addTask, toggleHabit, saveReview, classify, commit, memoDone, savePeriod, outbox: outbox.length, flush };
 }
 
 export type Store = ReturnType<typeof useStore>;

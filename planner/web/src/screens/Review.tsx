@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { habitCount } from "../../../shared/analytics";
 import { fmtLong, notionUrl, fmtDay } from "../ui";
 import type { ScreenProps } from "../App";
+import { PeriodReviewCard } from "../period";
 
 export function Review({ snap, store, go }: ScreenProps) {
   const today = snap.days.find((d) => d.date === snap.today);
@@ -21,9 +22,8 @@ export function Review({ snap, store, go }: ScreenProps) {
         <h2>
           오늘 회고 세 줄 <small aria-live="polite">{saved}</small>
         </h2>
-        {!today ? (
-          <div className="empty">오늘 회고 페이지가 아직 없어요. 자정에 만들어지면 여기서 쓸 수 있어요.</div>
-        ) : (
+        {!today && <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>오늘 회고 페이지가 아직 없어서, 처음 적을 때 만들어요.</div>}
+        {(
           (
             [
               ["keep", "잘한 것 (Keep)"],
@@ -63,6 +63,7 @@ export function Review({ snap, store, go }: ScreenProps) {
           </div>
         ))}
       </div>
+      <PeriodReviewCard snap={snap} store={store} />
       <div className="card" style={{ gridColumn: "1 / -1" }}>
         <h2>
           메모 <small>정리 안 끝난 것 {snap.memos.length} · 본 것 → 핵심 한 줄 → 내 생각</small>

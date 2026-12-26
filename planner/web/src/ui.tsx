@@ -1,8 +1,12 @@
+import { pointsFor } from "../../shared/tier";
 import { useState, type ReactNode } from "react";
 import { HABIT_KEYS, HABIT_LABEL, SIZE_LABEL, SIZE_ORDER, STATES, type CaptureItem, type Folder, type Snapshot, type Task } from "../../shared/types";
 import { isDone, isOverdue, isPostponed, stateOf } from "../../shared/analytics";
 import { dayNumber } from "../../shared/dates";
 import type { Store } from "./store";
+import { store as ls } from "./storage";
+
+const DRAFT_KEY = "hangeoreum:capture-draft";
 
 // ── 아이콘 ──
 const paths: Record<string, string> = {
@@ -65,6 +69,7 @@ export function TaskRow({ t, store, today, folders, onOpen, extra }: { t: Task; 
           {isPostponed(t) && !done && <span className="warn"> · 연기됨</span>}
         </div>
       </div>
+      {!done && folders && pointsFor(t, folders) !== null && <span className="pts">+{pointsFor(t, folders)}</span>}
       {extra}
     </div>
   );
@@ -150,22 +155,28 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 // ── 오늘 습관 체크 ──
 export function HabitToggles({ snap, store }: { snap: Snapshot; store: Store }) {
   const today = snap.days.find((d) => d.date === snap.today);
-  if (!today) return <div className="empty">오늘 회고 페이지가 아직 없어요. 자정에 만들어지면 여기서 체크할 수 있어요.</div>;
+  // 오늘 회고 페이지가 아직 없어도 체크할 수 있어요. 처음 누를 때 Worker가 페이지를 만들어요(몇 초 걸려요).
+  const on = (k: (typeof HABIT_KEYS)[number]) => !!today?.habits[k];
   return (
-    <div className="chips">
-      {HABIT_KEYS.map((k) => (
-        <button key={k} className={`chip${today.habits[k] ? " on" : ""}`} aria-pressed={today.habits[k]} onClick={() => store.toggleHabit(k, !today.habits[k])}>
-          {today.habits[k] ? "✓ " : ""}
-          {HABIT_LABEL[k]}
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="chips">
+        {HABIT_KEYS.map((k) => (
+          <button key={k} className={`chip${on(k) ? " on" : ""}`} aria-pressed={on(k)} onClick={() => store.toggleHabit(k, !on(k))}>
+            {on(k) ? "✓ " : ""}
+            {HABIT_LABEL[k]}
+          </button>
+        ))}
+      </div>
+      {!today && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>오늘 회고 페이지가 아직 없어서, 처음 누를 때 만들어요.</div>}
+    </>
   );
 }
 
 // ── 수집: 붙여넣기 → 나누기 → 확인 → 넣기 ──
 export function CaptureSheet({ snap, store, onClose }: { snap: Snapshot; store: Store; onClose: () => void }) {
-  const [text, setText] = useState("");
+  // 시트를 실수로 닫아도 붙여넣은 글이 남아 있게 기기에 잠깐 저장해요.
+  const [text, setTextRaw] = useState(() => ls.get(DRAFT_KEY) ?? "");
+  const setText = (v: string) => (setTextRaw(v), v ? ls.set(DRAFT_KEY, v) : ls.remove(DRAFT_KEY));
   const [items, setItems] = useState<CaptureItem[] | null>(null);
   const [ai, setAi] = useState<string>("");
   const [busy, setBusy] = useState(false);
@@ -182,7 +193,15 @@ export function CaptureSheet({ snap, store, onClose }: { snap: Snapshot; store: 
     try {
       const r = await store.classify(text);
       setItems(r.items);
-      setAi(r.ai === "used" ? "무료 AI와 규칙으로 나눴어요. 틀린 것만 고쳐 주세요." : r.ai === "skipped" ? "규칙만으로 다 나눴어요." : "AI가 지금 안 돼서 규칙으로만 나눴어요. 못 정한 줄은 할 일로 보관함에 들어가요.");
+      setAi(
+        r.ai === "used"
+          ? "무료 AI와 규칙으로 나눴어요. 틀린 것만 고쳐 주세요."
+          : r.ai === "skipped"
+            ? "규칙만으로 다 나눴어요."
+            : r.ai === "offline"
+              ? "지금 인터넷이 안 돼서 폰에서 규칙으로만 나눴어요. 넣기를 누르면 폰에 두었다가 연결되면 보내요."
+              : "AI가 지금 안 돼서 규칙으로만 나눴어요. 못 정한 줄은 할 일로 보관함에 들어가요.",
+      );
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -195,8 +214,16 @@ export function CaptureSheet({ snap, store, onClose }: { snap: Snapshot; store: 
     setErr("");
     try {
       const r = await store.commit(items.map(({ text, kind, folderId }) => ({ text, kind, folderId })));
-      if (r.failed) setErr(`${r.failed}줄은 넣지 못했어요. 다시 시도해 주세요.`);
-      else onClose();
+      if (r.failed) {
+        // 넣은 줄은 빼고 못 넣은 줄만 남겨서, 다시 눌러도 두 번 들어가지 않게 해요.
+        const keep = new Set(r.failedIdx ?? []);
+        setItems((xs) => (r.failedIdx ? xs!.filter((_, j) => keep.has(j)) : xs));
+        setErr(`${r.failed}줄은 넣지 못했어요. 남은 줄만 다시 넣을 수 있어요.`);
+      } else {
+        setText("");
+        onClose();
+        if (r.queued) store.setError(`인터넷이 안 돼서 ${r.queued}줄을 폰에 두었어요. 연결되면 알아서 보내요.`);
+      }
     } catch (e) {
       setErr((e as Error).message);
     } finally {

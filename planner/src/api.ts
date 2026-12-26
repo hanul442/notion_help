@@ -1,12 +1,13 @@
 import type { Env } from "./env";
 import { verifyAccess } from "./access";
 import { Notion, NotionError } from "./notion";
-import { CAPTURE_MEMO_TYPE, DS, HABITS, NOTION_SIZE, P, type HabitKey } from "./schema";
+import { CAPTURE_MEMO_TYPE, DAY_TEMPLATE, DS, HABIT_FOLDERS, HABITS, NOTION_SIZE, P, PERIOD_DAY, TIME_ZONE, type HabitKey } from "./schema";
 import { W } from "./props";
 import { localDay } from "../shared/dates";
-import { STATES, SIZE_ORDER, type Size, type Snapshot, type State, type Task } from "../shared/types";
+import { HABIT_LABEL, STATES, SIZE_ORDER, type DayReview, type Size, type Snapshot, type State, type Task } from "../shared/types";
 import { appendHistory, statPoint } from "../shared/analytics";
-import { buildSnapshot, toDayReview, toMemo, toTask, todayReview } from "./snapshot";
+import { scoreMap, seasonOf, seasonScores } from "../shared/tier";
+import { buildSnapshot, toDayReview, toMemo, toPeriodReview, toTask } from "./snapshot";
 import { isStale, readHistory, readSnapshot, tryLock, unlock, writeHistory, writeSnapshot } from "./cache";
 import { classify } from "./ai";
 
@@ -25,7 +26,7 @@ export async function refresh(env: Env, notion = makeNotion(env)): Promise<Snaps
   const s = await buildSnapshot(notion, history);
   const last = history[history.length - 1];
   if (!last || last.date !== s.today) {
-    history = appendHistory(history, statPoint(s.tasks, s.today));
+    history = appendHistory(history, { ...statPoint(s.tasks, s.today), scores: scoreMap(seasonScores(s, seasonOf(s.today))) });
     await writeHistory(env, history);
   }
   const snap = { ...s, history };
@@ -159,8 +160,8 @@ async function commitCapture(env: Env, ctx: ExecutionContext, body: Record<strin
   const notion = makeNotion(env);
   const tasks: Task[] = [];
   const memos = [];
-  let failed = 0;
-  for (const it of items as any[]) {
+  const failedIdx: number[] = [];
+  for (const [i, it] of (items as any[]).entries()) {
     try {
       if (it.kind === "task") {
         const props: Record<string, unknown> = { [P.tasks.name]: W.title(it.text.trim()), [P.tasks.state]: W.select("보관함") };
@@ -172,11 +173,12 @@ async function commitCapture(env: Env, ctx: ExecutionContext, body: Record<strin
         memos.push(toMemo(await notion.createPage(DS.memo, props)));
       }
     } catch {
-      failed++;
+      failedIdx.push(i);
     }
   }
   await writeSnapshot(env, { ...snap, tasks: [...snap.tasks, ...tasks], memos: [...memos, ...snap.memos] });
-  return json({ tasks, memos, failed }, failed && !tasks.length && !memos.length ? 502 : 201);
+  const failed = failedIdx.length;
+  return json({ tasks, memos, failed, failedIdx }, failed && !tasks.length && !memos.length ? 502 : 201);
 }
 
 async function patchMemo(env: Env, ctx: ExecutionContext, id: string, body: Record<string, unknown>) {
@@ -188,11 +190,58 @@ async function patchMemo(env: Env, ctx: ExecutionContext, id: string, body: Reco
   return json({ ok: true });
 }
 
+/** 오늘 매일 회고 페이지를 찾고, 없으면 만들어요.
+ * 보통은 review-sync 가 자정에 만들지만, 늦거나 실패해도 습관 체크가 사라지지 않게 웹이 대신 만들어요.
+ * review-sync 는 ᴘᴇʀɪᴏᴅ=ᴅᴀʏ·ᴅᴀᴛᴇ 로 기존 페이지를 찾으니 두 번 생기지 않고, 주간 회고 연결도 그쪽이 해 줘요. */
+/** 테스트에서 기다리는 시간을 줄이려고 밖에서 바꿀 수 있게 둬요. */
+export const timing = { wait: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
+
+export async function ensureTodayReview(env: Env, snap: Snapshot, notion = makeNotion(env)): Promise<DayReview> {
+  const wait = timing.wait;
+  const today = localDay(new Date());
+  const cached = snap.days.find((d) => d.date === today);
+  if (cached) return cached;
+  const find = async () => {
+    const rows = await notion.queryAll(DS.review, {
+      filter: { and: [{ property: P.review.period, select: { equals: PERIOD_DAY } }, { property: P.review.date, date: { equals: today } }] },
+    });
+    return rows.length ? toDayReview(rows[0]) : null;
+  };
+  const found = await find();
+  if (found) return found;
+  // 두 요청이 동시에 와도 한 번만 만들게 잠깐 잠가요.
+  const lockKey = `day-create:${today}`;
+  if (await env.CACHE.get(lockKey)) {
+    await wait(5000);
+    const again = await find();
+    if (again) return again;
+    throw new DayReviewMissing();
+  }
+  await env.CACHE.put(lockKey, "1", { expirationTtl: 120 });
+  const properties = {
+    [P.review.name]: W.title(today),
+    [P.review.period]: W.select(PERIOD_DAY),
+    [P.review.date]: W.date(today),
+  };
+  let page: any;
+  try {
+    page = await notion.request("POST", "/pages", {
+      parent: { type: "data_source_id", data_source_id: DS.review },
+      properties,
+      template: { type: "template_id", template_id: DAY_TEMPLATE, timezone: TIME_ZONE },
+    });
+    await wait(4000); // 템플릿은 조금 늦게 붙어서, 붙은 뒤 속성을 한 번 더 써요
+    page = await notion.updatePage(page.id, properties);
+  } catch (e) {
+    if (page) throw e;
+    page = await notion.createPage(DS.review, properties);
+  }
+  return toDayReview(page);
+}
+
+class DayReviewMissing extends Error {}
+
 async function patchTodayReview(env: Env, ctx: ExecutionContext, body: Record<string, unknown>) {
-  const snap = await getSnapshot(env, ctx);
-  const review = todayReview(snap);
-  // 매일 회고 페이지는 notion_help 의 review-sync 가 매일 자정에 만들어요.
-  if (!review || review.date !== localDay(new Date())) return fail(409, "오늘 회고 페이지가 아직 없어요. 잠시 뒤 새로고침해 주세요.");
   const props: Record<string, unknown> = {};
   for (const k of ["keep", "problem", "try"] as const) {
     const v = body[k];
@@ -207,8 +256,75 @@ async function patchTodayReview(env: Env, ctx: ExecutionContext, body: Record<st
     }
   }
   if (Object.keys(props).length === 0) return fail(400, "바꿀 내용이 없어요.");
-  const updated = toDayReview(await makeNotion(env).updatePage(review.id, props));
-  await writeSnapshot(env, { ...snap, days: snap.days.map((d) => (d.id === review.id ? updated : d)) });
+  const snap = await getSnapshot(env, ctx);
+  const notion = makeNotion(env);
+  let review: DayReview;
+  try {
+    review = await ensureTodayReview(env, snap, notion);
+  } catch (e) {
+    if (e instanceof DayReviewMissing) return fail(409, "오늘 회고 페이지를 만드는 중이에요. 잠시 뒤 다시 눌러 주세요.");
+    throw e;
+  }
+  const updated = toDayReview(await notion.updatePage(review.id, props));
+  const days = snap.days.some((d) => d.id === updated.id) ? snap.days.map((d) => (d.id === updated.id ? updated : d)) : [...snap.days, updated];
+  const tasks = await syncHabitTasks(notion, snap.tasks, (body.habits ?? {}) as Record<string, unknown>, updated.date);
+  await writeSnapshot(env, { ...snap, days, tasks });
+  return json({ review: updated, tasks: tasks.filter((t) => Object.values(HABIT_FOLDERS).includes(t.folderId ?? "") && t.completedAt === updated.date) });
+}
+
+/** 습관을 체크하면 그 습관 폴더에 오늘 끝낸 할 일을 하나 만들고, 끄면 그 할 일을 휴지통으로 보내요.
+ * 노션 티어 수식이 습관 폴더 할 일을 세니까 웹 체크도 티어 점수에 들어가요. 실패해도 체크 자체는 저장돼요. */
+export async function syncHabitTasks(notion: Notion, tasks: Task[], habits: Record<string, unknown>, day: string): Promise<Task[]> {
+  let out = tasks;
+  for (const [k, v] of Object.entries(habits)) {
+    if (!(k in HABIT_FOLDERS) || typeof v !== "boolean") continue;
+    const folderId = HABIT_FOLDERS[k as HabitKey];
+    const mine = out.filter((t) => t.folderId === folderId && t.completedAt === day);
+    try {
+      if (v && mine.length === 0) {
+        const page = await notion.createPage(DS.tasks, {
+          [P.tasks.name]: W.title(`${HABIT_LABEL[k as HabitKey]} ${day}`),
+          [P.tasks.folder]: W.relation([folderId]),
+          [P.tasks.completedAt]: W.date(day),
+          [P.tasks.state]: W.select("완료"),
+        });
+        out = [...out, toTask(page)];
+      } else if (!v && mine.length) {
+        for (const t of mine) await notion.request("PATCH", `/pages/${t.id}`, { in_trash: true });
+        const gone = new Set(mine.map((t) => t.id));
+        out = out.filter((t) => !gone.has(t.id));
+      }
+    } catch {
+      // 체크는 이미 저장됐어요. 점수용 할 일은 다음 체크 때 다시 맞춰요.
+    }
+  }
+  return out;
+}
+
+/** 주·달·분기·년 회고 쓰기: 세 줄, 하이라이트, 만족도, 다 썼음 */
+async function patchPeriodReview(env: Env, ctx: ExecutionContext, id: string, body: Record<string, unknown>) {
+  const snap = await getSnapshot(env, ctx);
+  const old = (snap.periods ?? []).find((p) => p.id === id);
+  if (!old) return fail(404, "이 회고를 찾지 못했어요. 새로고침해 주세요.");
+  const props: Record<string, unknown> = {};
+  for (const k of ["keep", "problem", "try", "highlight"] as const) {
+    const v = body[k];
+    if (v === undefined) continue;
+    if (typeof v !== "string" || v.length > 2000) return fail(400, "회고는 칸마다 2,000자 안으로 적어 주세요.");
+    props[P.review[k]] = W.text(v);
+  }
+  if (body.score !== undefined) {
+    const v = body.score;
+    if (!(v === null || (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 10))) return fail(400, "만족도는 1~10으로 골라 주세요.");
+    props[P.review.score] = { number: v };
+  }
+  if (body.done !== undefined) {
+    if (typeof body.done !== "boolean") return fail(400, "다 썼는지 값이 맞지 않아요.");
+    props[P.review.done] = W.checkbox(body.done);
+  }
+  if (Object.keys(props).length === 0) return fail(400, "바꿀 내용이 없어요.");
+  const updated = toPeriodReview(await makeNotion(env).updatePage(id, props)) ?? old;
+  await writeSnapshot(env, { ...snap, periods: snap.periods.map((p) => (p.id === id ? updated : p)) });
   return json({ review: updated });
 }
 
@@ -240,6 +356,8 @@ export async function handleApi(req: Request, env: Env, ctx: ExecutionContext): 
       const memo = path.match(/^\/api\/memos\/([0-9a-f-]{32,36})$/i);
       if (method === "PATCH" && memo) return await patchMemo(env, ctx, memo[1], body);
       if (method === "PATCH" && path === "/api/review/today") return await patchTodayReview(env, ctx, body);
+      const rv = path.match(/^\/api\/reviews\/([0-9a-f-]{32,36})$/i);
+      if (method === "PATCH" && rv) return await patchPeriodReview(env, ctx, rv[1], body);
     }
     return fail(404, "없는 주소예요.");
   } catch (e) {

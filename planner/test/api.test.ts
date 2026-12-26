@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import type { Env } from "../src/env";
-import { DS, P } from "../src/schema";
+import { DS, HABIT_FOLDERS, P, PERIOD_DAY } from "../src/schema";
+import { timing } from "../src/api";
 import { HISTORY_KEY, KEY } from "../src/cache";
 import { areaPage, dayReviewPage, folderPage, memoPage, taskPage } from "./fixtures";
 import { localDay } from "../shared/dates";
@@ -28,6 +29,8 @@ const FOLDER_ID = "22222222-2222-2222-2222-222222222222";
 const MEMO_ID = "44444444-4444-4444-4444-444444444444";
 let notionCalls: { method: string; path: string; body: any }[] = [];
 let created = 0;
+let noTodayReview = false;
+let periodPage: any = null;
 
 function notionFetch() {
   return vi.fn(async (url: string, init: any) => {
@@ -38,8 +41,23 @@ function notionFetch() {
     if (path === `/data_sources/${DS.area}/query`) return page([areaPage("a1", "ᴡᴏʀᴋ")]);
     if (path === `/data_sources/${DS.folder}/query`) return page([folderPage(FOLDER_ID, { name: "포트폴리오" })]);
     if (path === `/data_sources/${DS.tasks}/query`) return page([taskPage(TASK_ID, { name: "계량 1주", folder: FOLDER_ID, deadline: "2026-12-30" })]);
-    if (path === `/data_sources/${DS.review}/query`) return page([dayReviewPage("r1", today)]);
+    if (path === `/data_sources/${DS.review}/query`) {
+      const wantsDay = JSON.stringify(body?.filter ?? {}).includes('"equals":"' + PERIOD_DAY + '"');
+      if (!wantsDay) return page(periodPage ? [periodPage] : []);
+      return page(noTodayReview ? [] : [dayReviewPage("r1", today)]);
+    }
+    if (init.method === "PATCH" && path === "/pages/r1") return new Response(JSON.stringify(dayReviewPage("r1", today, { water: !!body.properties?.["ᴡᴀᴛᴇʀ"]?.checkbox })));
+    if (init.method === "PATCH" && path === "/pages/rnew") return new Response(JSON.stringify(dayReviewPage("rnew", today, { water: !!body.properties?.["ᴡᴀᴛᴇʀ"]?.checkbox })));
+    if (init.method === "PATCH" && periodPage && path === `/pages/${periodPage.id}`) {
+      const pr = { ...periodPage.properties, ...body.properties };
+      if (body.properties[P.review.score]) pr[P.review.score] = { type: "number", number: body.properties[P.review.score].number };
+      return new Response(JSON.stringify({ ...periodPage, properties: pr }));
+    }
+    if (init.method === "POST" && path === "/pages" && body.parent.data_source_id === DS.review) return new Response(JSON.stringify(dayReviewPage("rnew", today)));
+    if (init.method === "PATCH" && body?.in_trash) return new Response(JSON.stringify({ id: path.slice(7), in_trash: true }));
     if (path === `/data_sources/${DS.memo}/query`) return page([memoPage(MEMO_ID, "그래프 아이디어")]);
+    if (path === `/data_sources/${DS.content}/query`)
+      return page([{ id: "c1", object: "page", created_time: `${today}T00:00:00.000Z`, properties: { [P.content.upload]: { type: "date", date: { start: today } }, [P.content.area]: { type: "relation", relation: [{ id: "a1" }] } } }]);
     if (init.method === "PATCH" && path === `/pages/${TASK_ID}`) {
       const pr = body.properties;
       return new Response(
@@ -59,7 +77,7 @@ function notionFetch() {
       created++;
       const id = `55555555-5555-5555-5555-55555555555${created}`;
       if (body.parent.data_source_id === DS.memo) return new Response(JSON.stringify(memoPage(id, body.properties[P.memo.name].title[0].text.content)));
-      return new Response(JSON.stringify(taskPage(id, { name: body.properties[P.tasks.name].title[0].text.content, state: body.properties[P.tasks.state]?.select?.name })));
+      return new Response(JSON.stringify(taskPage(id, { name: body.properties[P.tasks.name].title[0].text.content, state: body.properties[P.tasks.state]?.select?.name, folder: body.properties[P.tasks.folder]?.relation?.[0]?.id, done: body.properties[P.tasks.completedAt]?.date?.start ?? null })));
     }
     return new Response('{"code":"object_not_found"}', { status: 404 });
   });
@@ -81,6 +99,9 @@ describe("API", () => {
     kv = new FakeKV();
     notionCalls = [];
     created = 0;
+    noTodayReview = false;
+    periodPage = null;
+    timing.wait = async () => {};
     vi.stubGlobal("fetch", notionFetch());
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -93,14 +114,16 @@ describe("API", () => {
 
   it("처음엔 노션에서 읽어 묶고, 다음엔 캐시에서 바로 줘요", async () => {
     const first = await (await call("/api/snapshot")).json<any>();
-    expect(first.version).toBe(2);
+    expect(first.version).toBe(4);
+    expect(first.uploads).toEqual([{ id: "c1", date: today, areaIds: ["a1"] }]);
     expect(first.tasks).toHaveLength(1);
     expect(first.memos[0].name).toBe("그래프 아이디어");
     expect(first.days[0].id).toBe("r1");
     expect(first.history).toHaveLength(1);
-    expect(notionCalls).toHaveLength(5);
+    expect(first.history[0].scores).toEqual({ a1: 40 });
+    expect(notionCalls).toHaveLength(7);
     await call("/api/snapshot");
-    expect(notionCalls).toHaveLength(5);
+    expect(notionCalls).toHaveLength(7);
   });
 
   it("상태별 개수 기록은 같은 날 다시 읽어도 KV에 한 번만 써요", async () => {
@@ -190,18 +213,66 @@ describe("API", () => {
     expect(cached.memos).toHaveLength(2);
   });
 
-  it("오늘 회고의 습관 체크를 노션에 써요", async () => {
+  it("오늘 회고의 습관 체크를 노션에 쓰고, 습관 폴더에 점수용 할 일을 만들었다 지워요", async () => {
     await call("/api/snapshot");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init: any) => {
-        notionCalls.push({ method: init.method, path: url, body: JSON.parse(init.body) });
-        return new Response(JSON.stringify(dayReviewPage("r1", today, { water: true })));
-      }),
-    );
-    const res = await call("/api/review/today", send("PATCH", { habits: { water: true, nope: true } }));
+    notionCalls = [];
+    const on = await (await call("/api/review/today", send("PATCH", { habits: { water: true, nope: true } }))).json<any>();
+    const review = notionCalls.find((c) => c.path === "/pages/r1")!;
+    expect(Object.keys(review.body.properties)).toEqual(["ᴡᴀᴛᴇʀ"]);
+    const made = notionCalls.find((c) => c.method === "POST" && c.path === "/pages")!;
+    expect(made.body.properties[P.tasks.folder].relation[0].id).toBe(HABIT_FOLDERS.water);
+    expect(made.body.properties[P.tasks.completedAt].date.start).toBe(today);
+    expect(on.tasks).toHaveLength(1);
+    const cached = JSON.parse(kv.m.get(KEY)!);
+    expect(cached.days[0].habits.water).toBe(true);
+    expect(cached.tasks.filter((t: any) => t.folderId === HABIT_FOLDERS.water)).toHaveLength(1);
+
+    // 다시 체크해도 두 번 만들지 않아요
+    notionCalls = [];
+    await call("/api/review/today", send("PATCH", { habits: { water: true } }));
+    expect(notionCalls.some((c) => c.method === "POST" && c.path === "/pages")).toBe(false);
+
+    // 끄면 그 할 일을 휴지통으로
+    notionCalls = [];
+    const off = await (await call("/api/review/today", send("PATCH", { habits: { water: false } }))).json<any>();
+    expect(notionCalls.some((c) => c.body?.in_trash === true)).toBe(true);
+    expect(off.tasks).toHaveLength(0);
+    expect(JSON.parse(kv.m.get(KEY)!).tasks.filter((t: any) => t.folderId === HABIT_FOLDERS.water)).toHaveLength(0);
+  });
+
+  it("오늘 회고 페이지가 없으면 매일 회고 템플릿으로 만들고 써요", async () => {
+    noTodayReview = true;
+    await call("/api/snapshot");
+    notionCalls = [];
+    const res = await call("/api/review/today", send("PATCH", { keep: "잘함" }));
     expect(res.status).toBe(200);
-    expect(Object.keys(notionCalls.at(-1)!.body.properties)).toEqual(["ᴡᴀᴛᴇʀ"]);
-    expect(JSON.parse(kv.m.get(KEY)!).days[0].habits.water).toBe(true);
+    const create = notionCalls.find((c) => c.method === "POST" && c.path === "/pages")!;
+    expect(create.body.parent.data_source_id).toBe(DS.review);
+    expect(create.body.template.type).toBe("template_id");
+    expect(create.body.properties[P.review.period].select.name).toBe(PERIOD_DAY);
+    expect(create.body.properties[P.review.date].date.start).toBe(today);
+    expect(JSON.parse(kv.m.get(KEY)!).days.some((d: any) => d.id === "rnew")).toBe(true);
+  });
+
+  it("주간 회고: 세 줄·만족도·다 썼음을 쓰고, 틀린 값은 막아요", async () => {
+    periodPage = {
+      id: "66666666-6666-6666-6666-666666666666",
+      created_time: `${today}T00:00:00.000Z`,
+      properties: {
+        [P.review.name]: { type: "title", title: [{ plain_text: "2026-W52" }] },
+        [P.review.period]: { type: "select", select: { name: "ᴡᴇᴇᴋ" } },
+        [P.review.date]: { type: "date", date: { start: "2026-12-21", end: "2026-12-27" } },
+        [P.review.score]: { type: "number", number: null },
+        [P.review.done]: { type: "checkbox", checkbox: false },
+      },
+    };
+    const snap = await (await call("/api/snapshot")).json<any>();
+    expect(snap.periods).toEqual([expect.objectContaining({ kind: "week", start: "2026-12-21", end: "2026-12-27", score: null })]);
+    const id = periodPage.id;
+    expect((await call(`/api/reviews/${id}`, send("PATCH", { score: 11 }))).status).toBe(400);
+    const r = await (await call(`/api/reviews/${id}`, send("PATCH", { score: 8, keep: "운동 3번" }))).json<any>();
+    expect(r.review.score).toBe(8);
+    expect(JSON.parse(kv.m.get(KEY)!).periods[0].score).toBe(8);
+    expect((await call("/api/reviews/77777777-7777-7777-7777-777777777777", send("PATCH", { done: true }))).status).toBe(404);
   });
 });
