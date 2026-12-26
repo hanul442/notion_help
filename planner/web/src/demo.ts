@@ -3,7 +3,8 @@
 import { addDays, localDay } from "../../shared/dates";
 import { applyTaskPatch } from "../../shared/patch";
 import { mergeResults, ruleClassify, splitLines } from "../../shared/classify";
-import type { DayReview, Folder, Memo, Snapshot, Task } from "../../shared/types";
+import type { DayReview, Folder, Memo, Snapshot, Task, Upload } from "../../shared/types";
+import { scoreMap, seasonOf, seasonScores } from "../../shared/tier";
 
 export function makeDemo(): Snapshot {
   const today = localDay(new Date());
@@ -19,6 +20,8 @@ export function makeDemo(): Snapshot {
     ["복학 준비", 0, -25, 65],
   ];
   const folders: Folder[] = fdef.map(([name, a, s, e], i) => ({ id: `f${i}`, name, goal: "", areaId: `a${a}`, parentId: null, start: s === null ? null : addDays(today, s), end: e === null ? null : addDays(today, e), habits: false }));
+  folders.push({ id: "fh", name: "운동 주 3회", goal: "", areaId: "a3", parentId: null, start: null, end: null, habits: true });
+  folders.push({ id: "fd", name: "자격증 서류", goal: "", areaId: "a6", parentId: null, start: null, end: null, habits: false });
   const names = ["개념 정리", "문제 풀기", "초안 쓰기", "자료 찾기", "사진 고르기", "일정 짜기", "피드백 반영"];
   const sizes = ["xs", "s", "m", "l", "xl", null] as const;
   const tasks: Task[] = [];
@@ -39,11 +42,22 @@ export function makeDemo(): Snapshot {
       firstDeadline: first,
       completedAt: done,
       size: sizes[i % sizes.length],
-      folderId: folders[i % folders.length].id,
+      folderId: fdef[i % fdef.length] ? `f${i % fdef.length}` : null,
       areaId: null,
       parentId: null,
     });
   }
+  // 습관 폴더 할 일(운동 기록)과 다 끝낸 폴더 하나
+  for (let i = 0; i < 22; i++) {
+    const d = addDays(today, -i * 3);
+    tasks.push({ id: `th${i}`, name: "운동", createdAt: d, state: "완료", now: false, deadline: null, firstDeadline: null, completedAt: d, size: null, folderId: "fh", areaId: null, parentId: null });
+  }
+  for (let i = 0; i < 3; i++) {
+    const d = addDays(today, -4 - i);
+    tasks.push({ id: `td${i}`, name: `서류 ${i + 1}`, createdAt: addDays(d, -3), state: "완료", now: false, deadline: d, firstDeadline: d, completedAt: d, size: "s", folderId: "fd", areaId: null, parentId: null });
+  }
+  tasks.push({ id: "ta", name: "가계부 정리", createdAt: addDays(today, -2), state: "할 일", now: false, deadline: addDays(today, 2), firstDeadline: addDays(today, 2), completedAt: null, size: "m", folderId: null, areaId: "a2", parentId: null });
+  const uploads: Upload[] = [0, 9, 20, 41].map((k, i) => ({ id: `u${i}`, date: addDays(today, -k), areaIds: [i % 2 ? "a5" : "a1"] }));
   const days: DayReview[] = [];
   for (let i = 364; i >= 0; i--) {
     const n = i === 0 ? 2 : Math.floor(rnd() * 6);
@@ -51,13 +65,15 @@ export function makeDemo(): Snapshot {
   }
   const history = Array.from({ length: 14 }, (_, k) => {
     const i = 13 - k;
-    return { date: addDays(today, -i), inbox: 3 + (i % 4), todo: 30 - i, doing: 4 + (i % 3), blocked: 2, overdue: 6 - (i % 5), done: 40 + k * 2 };
+    const d = addDays(today, -i);
+    const past = { areas, folders, uploads: uploads.filter((u) => u.date <= d), tasks: tasks.filter((t) => t.createdAt <= d).map((t) => (t.completedAt && t.completedAt > d ? { ...t, completedAt: null, state: "할 일" as const } : t)) };
+    return { date: d, inbox: 3 + (i % 4), todo: 30 - i, doing: 4 + (i % 3), blocked: 2, overdue: 6 - (i % 5), done: 40 + k * 2, scores: scoreMap(seasonScores(past, seasonOf(today))) };
   });
   const memos: Memo[] = [
     { id: "m1", name: "그래프 보는 게 동기부여인 듯", type: "아이디어", createdAt: addDays(today, -1), folderId: null },
     { id: "m2", name: "첫 화면 레퍼런스 모아 두기", type: "레퍼런스", createdAt: addDays(today, -2), folderId: "f1" },
   ];
-  return { version: 2, builtAt: new Date().toISOString(), today, areas, folders, tasks, memos, days, history };
+  return { version: 3, builtAt: new Date().toISOString(), today, areas, folders, tasks, memos, uploads, days, history };
 }
 
 export function installDemo() {

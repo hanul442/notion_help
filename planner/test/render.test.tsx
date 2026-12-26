@@ -17,11 +17,11 @@ const props: ScreenProps = { snap, store, openTask: () => {}, openCapture: () =>
 
 describe("화면 그리기", () => {
   for (const [name, C, must] of [
-    ["홈", Home, "지금 할 것"],
+    ["홈", Home, "시즌 티어"],
     ["프로젝트", Projects, "포트폴리오"],
     ["습관", Habits, "1년 달력"],
     ["관리", Manage, "보관함"],
-    ["성과", Stats, "1년 잔디"],
+    ["성과", Stats, "지난 시즌"],
     ["회고·메모", Review, "오늘 회고 세 줄"],
   ] as const) {
     it(`${name} 화면`, () => {

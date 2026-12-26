@@ -14,6 +14,7 @@ export const DS = {
   tasks: "432a6db0-0390-80ed-9103-000b4b6a26be",
   review: "437a6db0-0390-81b2-9f6a-000b05a17e88",
   memo: "435a6db0-0390-804a-9a6a-000bb7201fbb",
+  content: "438a6db0-0390-813b-ad09-000bd790d96f",
 } as const;
 
 export const P = {
@@ -47,6 +48,11 @@ export const P = {
     folder: "ꜰᴏʟᴅᴇʀ",
     done: "ᴅᴏɴᴇ",
   },
+  content: {
+    stage: "ꜱᴛᴀɢᴇ",
+    upload: "ᴜᴘʟᴏᴀᴅ",
+    area: "ᴀʀᴇᴀ",
+  },
   review: {
     name: "ɴᴀᴍᴇ",
     period: "ᴘᴇʀɪᴏᴅ",
@@ -58,6 +64,9 @@ export const P = {
 } as const;
 
 export const PERIOD_DAY = "ᴅᴀʏ";
+
+/** ᴄᴏɴᴛᴇɴᴛ 의 ꜱᴛᴀɢᴇ 중 티어 점수에 들어가는 값 */
+export const UPLOAD_DONE = "업로드 완료";
 
 /** 화면 키 → 매일 회고의 습관 체크 속성 */
 export const HABITS = {

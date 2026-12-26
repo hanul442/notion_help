@@ -6,6 +6,7 @@ import { W } from "./props";
 import { localDay } from "../shared/dates";
 import { STATES, SIZE_ORDER, type Size, type Snapshot, type State, type Task } from "../shared/types";
 import { appendHistory, statPoint } from "../shared/analytics";
+import { scoreMap, seasonOf, seasonScores } from "../shared/tier";
 import { buildSnapshot, toDayReview, toMemo, toTask, todayReview } from "./snapshot";
 import { isStale, readHistory, readSnapshot, tryLock, unlock, writeHistory, writeSnapshot } from "./cache";
 import { classify } from "./ai";
@@ -25,7 +26,7 @@ export async function refresh(env: Env, notion = makeNotion(env)): Promise<Snaps
   const s = await buildSnapshot(notion, history);
   const last = history[history.length - 1];
   if (!last || last.date !== s.today) {
-    history = appendHistory(history, statPoint(s.tasks, s.today));
+    history = appendHistory(history, { ...statPoint(s.tasks, s.today), scores: scoreMap(seasonScores(s, seasonOf(s.today))) });
     await writeHistory(env, history);
   }
   const snap = { ...s, history };
@@ -159,8 +160,8 @@ async function commitCapture(env: Env, ctx: ExecutionContext, body: Record<strin
   const notion = makeNotion(env);
   const tasks: Task[] = [];
   const memos = [];
-  let failed = 0;
-  for (const it of items as any[]) {
+  const failedIdx: number[] = [];
+  for (const [i, it] of (items as any[]).entries()) {
     try {
       if (it.kind === "task") {
         const props: Record<string, unknown> = { [P.tasks.name]: W.title(it.text.trim()), [P.tasks.state]: W.select("보관함") };
@@ -172,11 +173,12 @@ async function commitCapture(env: Env, ctx: ExecutionContext, body: Record<strin
         memos.push(toMemo(await notion.createPage(DS.memo, props)));
       }
     } catch {
-      failed++;
+      failedIdx.push(i);
     }
   }
   await writeSnapshot(env, { ...snap, tasks: [...snap.tasks, ...tasks], memos: [...memos, ...snap.memos] });
-  return json({ tasks, memos, failed }, failed && !tasks.length && !memos.length ? 502 : 201);
+  const failed = failedIdx.length;
+  return json({ tasks, memos, failed, failedIdx }, failed && !tasks.length && !memos.length ? 502 : 201);
 }
 
 async function patchMemo(env: Env, ctx: ExecutionContext, id: string, body: Record<string, unknown>) {

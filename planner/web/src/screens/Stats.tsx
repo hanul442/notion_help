@@ -5,6 +5,9 @@ import { SIZE_LABEL } from "../../../shared/types";
 import { Bars, Donut, Heatmap, HBars, Lines } from "../charts";
 import { fmtDay } from "../ui";
 import type { ScreenProps } from "../App";
+import { addDays } from "../../../shared/dates";
+import { prevSeason, seasonOf, seasonRange, seasonScores } from "../../../shared/tier";
+import { seasonText, TierBadge, TierCard } from "../tier";
 
 const SIZE_COLOR: Record<string, string> = {
   none: "var(--line-2)",
@@ -30,9 +33,39 @@ export function Stats({ snap }: ScreenProps) {
   const habit = habitWeeklyRate(snap.days, snap.today, 8);
   const year = doneYear(snap.tasks, snap.today);
   const lastKeep = [...keep].reverse().find((k) => k.pct !== null);
+  const season = seasonOf(snap.today);
+  const scores = seasonScores(snap, season);
+  const lastScores = new Map(seasonScores(snap, prevSeason(season)).map((x) => [x.area.id, x]));
+  const total = scores.reduce((s, x) => s + x.score, 0);
+  const sStart = seasonRange(season).start;
+  const seasonHist = h.filter((p) => p.scores && p.date >= sStart);
+  const weekAgo = [...seasonHist].reverse().find((p) => p.date <= addDays(snap.today, -7)) ?? null;
 
   return (
     <>
+      <div className="card" style={{ marginBottom: 12 }}>
+        <h2>
+          <span>
+            시즌 티어 {scores[0] && <TierBadge t={scores[0].tier} />}
+          </span>
+          <small>{seasonText(season, snap.today)}</small>
+        </h2>
+        <div className="muted" style={{ fontSize: 13, marginBottom: 10 }}>
+          분야 {scores.length}개 합계 {total.toLocaleString("ko-KR")}점{scores[0] ? `, 가장 높은 분야는 ${scores[0].area.name}예요` : ""}. 티어는 분야마다 따로 매기고 분기마다 0점부터 다시 시작해요. 할 일 S1 5점 · S2 10점 · S3 20점 · S5 40점 · S8 80점, 폴더를 다 끝내면 100점, 업로드 40점이에요.
+        </div>
+        {seasonHist.length >= 2 && (
+          <Lines
+            labels={seasonHist.map((p) => fmtDay(p.date))}
+            series={[{ label: "시즌 합계", color: "var(--green)", values: seasonHist.map((p) => Object.values(p.scores!).reduce((s, v) => s + v, 0)) }]}
+          />
+        )}
+        <div className="tier-cards" style={{ marginTop: 10 }}>
+          {scores.map((s) => (
+            <TierCard key={s.area.id} s={s} last={lastScores.get(s.area.id)} gain={weekAgo?.scores ? s.score - (weekAgo.scores[s.area.id] ?? 0) : null} />
+          ))}
+        </div>
+      </div>
+
       <div className="card">
         <h2>
           <span>

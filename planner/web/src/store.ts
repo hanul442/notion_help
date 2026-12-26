@@ -24,7 +24,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 function loadLocal(): Snapshot | null {
   try {
     const s = JSON.parse(ls.get(LOCAL_KEY) ?? "null");
-    return s?.version === 2 ? s : null;
+    return s?.version === 3 ? s : null;
   } catch {
     return null;
   }
@@ -118,7 +118,7 @@ export function useStore() {
   const classify = useCallback(async (text: string) => call<{ items: CaptureItem[]; ai: "used" | "skipped" | "failed" }>("POST", "/api/capture/classify", { text }), []);
 
   const commit = useCallback(async (items: { text: string; kind: "task" | "memo"; folderId: string | null }[]) => {
-    const r = await call<{ tasks: Task[]; memos: Memo[]; failed: number }>("POST", "/api/capture/commit", { items });
+    const r = await call<{ tasks: Task[]; memos: Memo[]; failed: number; failedIdx?: number[] }>("POST", "/api/capture/commit", { items });
     setSnap((s) => ({ ...s, tasks: [...s.tasks, ...r.tasks], memos: [...r.memos, ...s.memos] }));
     return r;
   }, [setSnap]);

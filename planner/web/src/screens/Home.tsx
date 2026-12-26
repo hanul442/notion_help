@@ -3,8 +3,10 @@ import { monthKey } from "../../../shared/dates";
 import { Bars } from "../charts";
 import { HabitToggles, Icon, TaskRow, wd } from "../ui";
 import type { ScreenProps } from "../App";
+import { seasonOf, seasonScores } from "../../../shared/tier";
+import { seasonText, TierRows } from "../tier";
 
-export function Home({ snap, store, openTask, openCapture }: ScreenProps) {
+export function Home({ snap, store, openTask, openCapture, go }: ScreenProps) {
   const { tasks, today } = snap;
   const doneToday = tasks.filter((t) => t.completedAt === today).length;
   const streak = habitStreak(snap.days, today);
@@ -12,6 +14,9 @@ export function Home({ snap, store, openTask, openCapture }: ScreenProps) {
   const now = nowList(tasks, today);
   const week = weekBars(tasks, today);
   const month = monthSummary(tasks, monthKey(today));
+  const season = seasonOf(today);
+  const scores = seasonScores(snap, season);
+  const total = scores.reduce((s, x) => s + x.score, 0);
 
   return (
     <>
@@ -84,6 +89,18 @@ export function Home({ snap, store, openTask, openCapture }: ScreenProps) {
           <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
             이번 주 {week.reduce((s, w) => s + w.count, 0)}개 끝냈어요.
           </div>
+          <h2 style={{ marginTop: 18 }}>
+            <span>
+              시즌 티어 <small>합계 {total.toLocaleString("ko-KR")}점</small>
+            </span>
+            <button className="btn small ghost" onClick={() => go("stats")}>
+              자세히
+            </button>
+          </h2>
+          <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+            {seasonText(season, today)}
+          </div>
+          {scores.length ? <TierRows scores={scores.slice(0, 5)} /> : <div className="empty">분야가 없어요.</div>}
         </div>
       </div>
     </>

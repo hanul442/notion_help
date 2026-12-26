@@ -62,6 +62,12 @@ export interface DayReview {
   try: string;
   habits: Record<HabitKey, boolean>;
 }
+/** 업로드 끝낸 콘텐츠 (티어 점수용) */
+export interface Upload {
+  id: string;
+  date: string;
+  areaIds: string[];
+}
 /** 하루 한 번 KV에 쌓는 상태별 개수 */
 export interface StatPoint {
   date: string;
@@ -71,15 +77,17 @@ export interface StatPoint {
   blocked: number;
   overdue: number;
   done: number; // 그날까지 끝낸 누적
+  scores?: Record<string, number>; // 분야 id → 그날 시즌 점수
 }
 export interface Snapshot {
-  version: 2;
+  version: 3;
   builtAt: string;
   today: string;
   areas: Area[];
   folders: Folder[];
   tasks: Task[];
   memos: Memo[];
+  uploads: Upload[]; // 지난 시즌 시작부터 업로드 끝낸 콘텐츠
   days: DayReview[]; // 최근 1년 매일 회고 (날짜 오름차순)
   history: StatPoint[];
 }

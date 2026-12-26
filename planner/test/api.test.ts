@@ -40,6 +40,8 @@ function notionFetch() {
     if (path === `/data_sources/${DS.tasks}/query`) return page([taskPage(TASK_ID, { name: "계량 1주", folder: FOLDER_ID, deadline: "2026-12-30" })]);
     if (path === `/data_sources/${DS.review}/query`) return page([dayReviewPage("r1", today)]);
     if (path === `/data_sources/${DS.memo}/query`) return page([memoPage(MEMO_ID, "그래프 아이디어")]);
+    if (path === `/data_sources/${DS.content}/query`)
+      return page([{ id: "c1", object: "page", created_time: `${today}T00:00:00.000Z`, properties: { [P.content.upload]: { type: "date", date: { start: today } }, [P.content.area]: { type: "relation", relation: [{ id: "a1" }] } } }]);
     if (init.method === "PATCH" && path === `/pages/${TASK_ID}`) {
       const pr = body.properties;
       return new Response(
@@ -93,14 +95,16 @@ describe("API", () => {
 
   it("처음엔 노션에서 읽어 묶고, 다음엔 캐시에서 바로 줘요", async () => {
     const first = await (await call("/api/snapshot")).json<any>();
-    expect(first.version).toBe(2);
+    expect(first.version).toBe(3);
+    expect(first.uploads).toEqual([{ id: "c1", date: today, areaIds: ["a1"] }]);
     expect(first.tasks).toHaveLength(1);
     expect(first.memos[0].name).toBe("그래프 아이디어");
     expect(first.days[0].id).toBe("r1");
     expect(first.history).toHaveLength(1);
-    expect(notionCalls).toHaveLength(5);
+    expect(first.history[0].scores).toEqual({ a1: 40 });
+    expect(notionCalls).toHaveLength(6);
     await call("/api/snapshot");
-    expect(notionCalls).toHaveLength(5);
+    expect(notionCalls).toHaveLength(6);
   });
 
   it("상태별 개수 기록은 같은 날 다시 읽어도 KV에 한 번만 써요", async () => {
