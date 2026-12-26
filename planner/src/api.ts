@@ -4,7 +4,7 @@ import { Notion, NotionError } from "./notion";
 import { CAPTURE_MEMO_TYPE, DAY_TEMPLATE, DS, HABIT_FOLDERS, HABITS, NOTION_SIZE, P, PERIOD_DAY, TIME_ZONE, type HabitKey } from "./schema";
 import { W } from "./props";
 import { localDay } from "../shared/dates";
-import { HABIT_LABEL, STATES, SIZE_ORDER, type DayReview, type Size, type Snapshot, type State, type Task } from "../shared/types";
+import { ENERGIES, HABIT_LABEL, STATES, SIZE_ORDER, type DayReview, type Size, type Snapshot, type State, type Task } from "../shared/types";
 import { appendHistory, statPoint } from "../shared/analytics";
 import { scoreMap, seasonOf, seasonScores } from "../shared/tier";
 import { buildSnapshot, toDayReview, toMemo, toPeriodReview, toTask } from "./snapshot";
@@ -254,6 +254,10 @@ async function patchTodayReview(env: Env, ctx: ExecutionContext, body: Record<st
     for (const [k, v] of Object.entries(body.habits as Record<string, unknown>)) {
       if (k in HABITS && typeof v === "boolean") props[HABITS[k as HabitKey]] = W.checkbox(v);
     }
+  }
+  if (body.energy !== undefined) {
+    if (!(body.energy === null || (ENERGIES as unknown[]).includes(body.energy))) return fail(400, "에너지는 풀·보통·저전력 중에서 골라 주세요.");
+    props[P.review.energy] = W.select(body.energy as string | null);
   }
   if (Object.keys(props).length === 0) return fail(400, "바꿀 내용이 없어요.");
   const snap = await getSnapshot(env, ctx);

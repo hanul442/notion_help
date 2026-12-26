@@ -1,4 +1,4 @@
-import { habitStreakOne, habitWeekGrid, habitWeekdayRate, habitWeeklyRate, habitYear } from "../../../shared/analytics";
+import { isRest, habitStreakOne, habitWeekGrid, habitWeekdayRate, habitWeeklyRate, habitYear } from "../../../shared/analytics";
 import { HABIT_KEYS, HABIT_LABEL } from "../../../shared/types";
 import { Bars, Heatmap, Lines } from "../charts";
 import { fmtDay, HabitToggles, wd } from "../ui";
@@ -9,6 +9,7 @@ export function Habits({ snap, store }: ScreenProps) {
   const weekly = habitWeeklyRate(snap.days, snap.today);
   const weekday = habitWeekdayRate(snap.days, snap.today);
   const best = weekday.indexOf(Math.max(...weekday));
+  const byDay = new Map(snap.days.map((d) => [d.date, d]));
   return (
     <>
       <div className="card">
@@ -25,7 +26,11 @@ export function Habits({ snap, store }: ScreenProps) {
               <div style={{ width: 44 }}>{HABIT_LABEL[k]}</div>
               <div className="grow" style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
                 {grid.map((g) => (
-                  <i key={g.day} title={`${fmtDay(g.day)} ${wd(g.day)}`} style={{ height: 14, borderRadius: 4, background: g.habits[k] ? "var(--green)" : "var(--line)" }} />
+                  <i
+                    key={g.day}
+                    className={`cell${g.habits[k] ? " on" : isRest(byDay.get(g.day), k) ? " rest" : ""}`}
+                    title={`${fmtDay(g.day)} ${wd(g.day)}${isRest(byDay.get(g.day), k) ? " · 쉼" : ""}`}
+                  />
                 ))}
               </div>
               <div style={{ width: 52, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>

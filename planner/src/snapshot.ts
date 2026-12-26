@@ -2,7 +2,7 @@ import { DAY_REVIEW_DAYS, DS, HABITS, MEMO_LIMIT, P, PERIOD_DAY, PERIOD_KIND, PE
 import { prevSeason, seasonOf, seasonRange } from "../shared/tier";
 import { checkbox, dateStart, relationIds, select, text, title } from "./props";
 import { addDays, localDay } from "../shared/dates";
-import { STATES, type Area, type DayReview, type Folder, type HabitKey, type Memo, type PeriodReview, type Snapshot, type Upload, type StatPoint, type State, type Task } from "../shared/types";
+import { ENERGIES, STATES, type Area, type DayReview, type Folder, type HabitKey, type Memo, type PeriodReview, type Snapshot, type Upload, type StatPoint, type State, type Task } from "../shared/types";
 import type { Notion } from "./notion";
 
 export type { Snapshot };
@@ -97,6 +97,7 @@ export const toDayReview = (r: any): DayReview => {
     problem: text(pr[P.review.problem]),
     try: text(pr[P.review.try]),
     habits,
+    energy: (ENERGIES as string[]).includes(select(pr[P.review.energy]) ?? "") ? (select(pr[P.review.energy]) as DayReview["energy"]) : null,
   };
 };
 

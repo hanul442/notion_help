@@ -240,6 +240,14 @@ describe("API", () => {
     expect(JSON.parse(kv.m.get(KEY)!).tasks.filter((t: any) => t.folderId === HABIT_FOLDERS.water)).toHaveLength(0);
   });
 
+  it("오늘 에너지를 쓰고, 틀린 값은 막아요", async () => {
+    await call("/api/snapshot");
+    expect((await call("/api/review/today", send("PATCH", { energy: "졸림" }))).status).toBe(400);
+    notionCalls = [];
+    expect((await call("/api/review/today", send("PATCH", { energy: "저전력" }))).status).toBe(200);
+    expect(notionCalls.find((c) => c.path === "/pages/r1")!.body.properties["ᴇɴᴇʀɢʏ"]).toEqual({ select: { name: "저전력" } });
+  });
+
   it("오늘 회고 페이지가 없으면 매일 회고 템플릿으로 만들고 써요", async () => {
     noTodayReview = true;
     await call("/api/snapshot");

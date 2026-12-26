@@ -63,7 +63,10 @@ export function makeDemo(): Snapshot {
   const days: DayReview[] = [];
   for (let i = 364; i >= 0; i--) {
     const n = i === 0 ? 2 : Math.floor(rnd() * 6);
-    days.push({ id: `r${i}`, date: addDays(today, -i), keep: i === 1 ? "계획한 공부 다 끝냄" : "", problem: "", try: "", habits: { water: n > 0, read: n > 1, longform: n > 2, english: n > 3, workout: n > 4 } });
+    const e = i === 0 ? null : (["풀", "보통", "보통", "저전력"] as const)[Math.floor(rnd() * 4)];
+    // 저전력 날은 물·영어만 한 날로
+    const h = e === "저전력" ? { water: true, read: false, longform: false, english: true, workout: false } : { water: n > 0, read: n > 1, longform: n > 2, english: n > 3, workout: n > 4 };
+    days.push({ id: `r${i}`, date: addDays(today, -i), keep: i === 1 ? "계획한 공부 다 끝냄" : "", problem: "", try: "", habits: h, energy: e });
   }
   const history = Array.from({ length: 14 }, (_, k) => {
     const i = 13 - k;

@@ -1,12 +1,36 @@
 import { pointsFor } from "../../shared/tier";
-import { useState, type ReactNode } from "react";
-import { HABIT_KEYS, HABIT_LABEL, SIZE_LABEL, SIZE_ORDER, STATES, type CaptureItem, type Folder, type Snapshot, type Task } from "../../shared/types";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { HABIT_KEYS, HABIT_LABEL, MIN_HABITS, SIZE_LABEL, SIZE_ORDER, STATES, type CaptureItem, type Folder, type Snapshot, type Task } from "../../shared/types";
 import { isDone, isOverdue, isPostponed, stateOf } from "../../shared/analytics";
 import { dayNumber } from "../../shared/dates";
 import type { Store } from "./store";
 import { store as ls } from "./storage";
 
 const DRAFT_KEY = "hangeoreum:capture-draft";
+
+// ── 숫자가 0에서 올라가는 효과 (움직임 줄이기면 바로 보여 줘요) ──
+const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+export function CountUp({ value, decimals = 0, ms = 700 }: { value: number; decimals?: number; ms?: number }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(0);
+  useEffect(() => {
+    if (typeof requestAnimationFrame !== "function" || reduced()) return setShown(value);
+    const start = performance.now();
+    const a = from.current;
+    let raf = 0;
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / ms);
+      const e = 1 - Math.pow(1 - k, 3);
+      setShown(a + (value - a) * e);
+      if (k < 1) raf = requestAnimationFrame(tick);
+      else from.current = value;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, ms]);
+  const f = 10 ** decimals;
+  return <>{(Math.round(shown * f) / f).toLocaleString("ko-KR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}</>;
+}
 
 // ── 아이콘 ──
 const paths: Record<string, string> = {
@@ -157,16 +181,22 @@ export function HabitToggles({ snap, store }: { snap: Snapshot; store: Store }) 
   const today = snap.days.find((d) => d.date === snap.today);
   // 오늘 회고 페이지가 아직 없어도 체크할 수 있어요. 처음 누를 때 Worker가 페이지를 만들어요(몇 초 걸려요).
   const on = (k: (typeof HABIT_KEYS)[number]) => !!today?.habits[k];
+  const low = today?.energy === "저전력";
   return (
     <>
       <div className="chips">
-        {HABIT_KEYS.map((k) => (
-          <button key={k} className={`chip${on(k) ? " on" : ""}`} aria-pressed={on(k)} onClick={() => store.toggleHabit(k, !on(k))}>
-            {on(k) ? "✓ " : ""}
-            {HABIT_LABEL[k]}
-          </button>
-        ))}
+        {HABIT_KEYS.map((k) => {
+          const rest = low && !MIN_HABITS.includes(k) && !on(k);
+          return (
+            <button key={k} className={`chip${on(k) ? " on" : ""}${rest ? " rest" : ""}`} aria-pressed={on(k)} onClick={() => store.toggleHabit(k, !on(k))}>
+              {on(k) ? "✓ " : ""}
+              {HABIT_LABEL[k]}
+              {rest && <span className="rest-tag">쉼</span>}
+            </button>
+          );
+        })}
       </div>
+      {low && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>저전력 날이라 물·영어만 하면 연속 기록이 이어져요. 나머지는 오늘 쉬어요.</div>}
       {!today && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>오늘 회고 페이지가 아직 없어서, 처음 누를 때 만들어요.</div>}
     </>
   );

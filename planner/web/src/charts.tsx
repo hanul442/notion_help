@@ -5,13 +5,12 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 
 export function Donut({ value, max, label, color = "var(--green)", sub }: { value: number; max: number; label: string; color?: string; sub?: ReactNode }) {
   const r = 34;
-  const c = 2 * Math.PI * r;
-  const frac = max > 0 ? Math.min(1, value / max) : 0;
+    const frac = max > 0 ? Math.min(1, value / max) : 0;
   return (
     <div>
       <svg viewBox="0 0 84 84" width="100%" style={{ maxWidth: 108 }} role="img" aria-label={`${label} ${value}`}>
-        <circle cx="42" cy="42" r={r} fill="none" stroke="var(--line)" strokeWidth="8" />
-        <circle cx="42" cy="42" r={r} fill="none" stroke={color} strokeWidth="8" strokeLinecap="round" strokeDasharray={`${c * frac} ${c}`} transform="rotate(-90 42 42)" />
+        <circle cx="42" cy="42" r={r} fill="none" stroke="var(--line)" strokeWidth="6" />
+        <circle className="ring" cx="42" cy="42" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" pathLength={100} strokeDasharray={`${frac * 100} 100`} transform="rotate(-90 42 42)" />
         <text x="42" y="49" textAnchor="middle" style={{ fill: "var(--text)", fontSize: 22, fontWeight: 600 }}>
           {value}
         </text>
@@ -62,7 +61,9 @@ export function Lines({ series, labels, height = 120, max: fixedMax, unit = "" }
         )}
         {series.map((s) => {
           const pts = s.values.map((v, i) => (v === null ? null : `${r1(x(i))},${r1(y(v))}`)).filter(Boolean);
-          return <polyline key={s.label} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dashed ? "4 4" : undefined} strokeLinejoin="round" strokeLinecap="round" points={pts.join(" ")} />;
+          if (!pts.length) return null;
+          // 점선이 아닌 선은 왼쪽부터 그려지며 나타나요.
+          return <path key={s.label} className={s.dashed ? undefined : "draw"} pathLength={s.dashed ? undefined : 1} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dashed ? "4 4" : undefined} strokeLinejoin="round" strokeLinecap="round" d={`M${pts.join("L")}`} />;
         })}
       </svg>
       {series.length > 1 && (
@@ -122,7 +123,7 @@ export function Bars({
                 const hh = h(v);
                 const yy = H - pad.b - acc - hh;
                 acc += hh;
-                return v > 0 ? <rect key={st.label} x={r1(cx)} y={r1(yy)} width={r1(w)} height={r1(Math.max(hh, 1))} rx="2" fill={st.color} /> : null;
+                return v > 0 ? <rect key={st.label} className="grow" style={{ animationDelay: `${i * 35}ms` }} x={r1(cx)} y={r1(yy)} width={r1(w)} height={r1(Math.max(hh, 1))} rx="2" fill={st.color} /> : null;
               })}
               {totals[i] > 0 && (
                 <text x={cx + w / 2} y={H - pad.b - acc - 3} textAnchor="middle" style={{ fill: "var(--text)" }}>

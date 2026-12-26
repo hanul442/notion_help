@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CaptureItem, HabitKey, Memo, PeriodReview, Snapshot, Task } from "../../shared/types";
+import type { CaptureItem, Energy, HabitKey, Memo, PeriodReview, Snapshot, Task } from "../../shared/types";
 import { mergeResults, ruleClassify, splitLines } from "../../shared/classify";
 import { applyTaskPatch, type TaskPatch } from "../../shared/patch";
 import { localDay } from "../../shared/dates";
@@ -172,7 +172,7 @@ export function useStore() {
     }
   }, [setSnap, fail]);
 
-  const saveReview = useCallback(async (fields: { keep?: string; problem?: string; try?: string }) => {
+  const saveReview = useCallback(async (fields: { keep?: string; problem?: string; try?: string; energy?: Energy | null }) => {
     const today = localDay(new Date());
     setSnap((s) => ({ ...s, days: s.days.map((d) => (d.date === today ? { ...d, ...fields } : d)) }));
     try {

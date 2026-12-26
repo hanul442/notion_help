@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  energyDays,
+  hiddenBig,
+  habitStreakOne,
   appendHistory,
   areaMonth,
   burnUp,
@@ -37,7 +40,7 @@ const T = (id: string, o: Partial<Task> = {}): Task => ({
 });
 const D = (date: string, n: number): DayReview => {
   const keys = ["water", "read", "longform", "english", "workout"] as const;
-  return { id: date, date, keep: "", problem: "", try: "", habits: Object.fromEntries(keys.map((k, i) => [k, i < n])) as any };
+  return { id: date, date, keep: "", problem: "", try: "", habits: Object.fromEntries(keys.map((k, i) => [k, i < n])) as any, energy: null };
 };
 const today = "2026-12-25"; // 금요일
 
@@ -166,5 +169,40 @@ describe("성과", () => {
   it("습관 주별 달성률은 이번 주는 오늘까지만 나눠요", () => {
     const r = habitWeeklyRate([D("2026-12-21", 5), D("2026-12-22", 0)], today, 1);
     expect(r[0].pct).toBe(20); // 월~금 5일 × 5개 = 25칸 중 5칸
+  });
+});
+
+describe("저전력 모드", () => {
+  const L = (date: string, h: Partial<Record<string, boolean>>, energy: DayReview["energy"] = "저전력"): DayReview => ({
+    id: date,
+    date,
+    keep: "",
+    problem: "",
+    try: "",
+    habits: { water: false, read: false, longform: false, english: false, workout: false, ...h } as any,
+    energy,
+  });
+  it("저전력 날은 물·영어만 하면 연속 기록이 이어져요", () => {
+    const days = [D("2026-12-22", 3), L("2026-12-23", { water: true, english: true }), D("2026-12-24", 4)];
+    expect(habitStreak(days, "2026-12-24")).toBe(3);
+    expect(habitStreak([...days.slice(0, 1), L("2026-12-23", { water: true }), days[2]], "2026-12-24")).toBe(1);
+  });
+  it("쉼인 습관은 세지도 끊지도 않아요", () => {
+    const days = [D("2026-12-22", 5), L("2026-12-23", { water: true, english: true }), D("2026-12-24", 5)];
+    expect(habitStreakOne(days, "workout", "2026-12-24")).toBe(2);
+    expect(habitStreakOne(days, "water", "2026-12-24")).toBe(3);
+  });
+  it("지금 할 것: 저전력이면 작은 일만, 풀이면 같은 마감에서 큰 일 먼저", () => {
+    const tasks = [T("big", { now: true, size: "xl", deadline: "2026-12-26" }), T("small", { now: true, size: "xs", deadline: "2026-12-26" }), T("mid", { now: true, size: "m", deadline: "2026-12-27" })];
+    expect(nowList(tasks, today, 3, "저전력").map((x) => x.task.id)).toEqual(["small"]);
+    expect(nowList(tasks, today, 3, "풀").map((x) => x.task.id)).toEqual(["big", "small", "mid"]);
+    expect(hiddenBig(tasks)).toBe(2);
+  });
+  it("기간 날마다 에너지와 끝낸 일", () => {
+    const rows = energyDays([L("2026-12-23", {})], [T("a", { completedAt: "2026-12-23" })], "2026-12-22", "2026-12-23");
+    expect(rows).toEqual([
+      { day: "2026-12-22", energy: null, done: 0 },
+      { day: "2026-12-23", energy: "저전력", done: 1 },
+    ]);
   });
 });

@@ -64,6 +64,7 @@ export const P = {
     score: "ꜱᴄᴏʀᴇ",
     done: "ᴅᴏɴᴇ",
     tier: "ᴛɪᴇʀ",
+    energy: "ᴇɴᴇʀɢʏ",
     upper: "ᴜᴘᴘᴇʀ ʀᴇᴠɪᴇᴡ",
   },
 } as const;
