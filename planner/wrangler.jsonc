@@ -17,8 +17,8 @@
   // 메모 분류용 Cloudflare Workers AI (무료 한도 안에서 써요)
   "ai": { "binding": "AI" },
   "kv_namespaces": [
-    // `npx wrangler kv namespace create CACHE` 로 만든 id를 넣어요.
-    { "binding": "CACHE", "id": "REPLACE_WITH_KV_ID" }
+    // 대시보드에서 만든 hangeoreum-cache (2026-12-26)
+    { "binding": "CACHE", "id": "a40dd3269c264089b6ea47db1830cea0" }
   ],
   "triggers": {
     // 5분마다 노션을 미리 읽어 캐시를 새로 채워요 (하루 KV 쓰기 288번, 무료 한도 1,000번).
