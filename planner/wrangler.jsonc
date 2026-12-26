@@ -19,11 +19,11 @@
   "kv_namespaces": [
     // 대시보드에서 만든 hangeoreum-cache (2026-12-26)
     { "binding": "CACHE", "id": "a40dd3269c264089b6ea47db1830cea0" }
-  ],
-  "triggers": {
-    // 5분마다 노션을 미리 읽어 캐시를 새로 채워요 (하루 KV 쓰기 288번, 무료 한도 1,000번).
-    "crons": ["*/5 * * * *"]
-  }
+  ]
+  // 5분 크론은 껐어요: 무료 요금제는 계정 전체에 크론이 5개까지라 다른 Worker가 이미 다 쓰고 있어요.
+  // 크론 없이도 화면을 열 때 1분 넘은 묶음이면 뒤에서 새로 읽고, 하루 기록도 그날 처음 열 때 남아요.
+  // 크론 자리가 생기면 아래를 다시 넣으면 돼요.
+  //   "triggers": { "crons": ["*/5 * * * *"] }
   // 설정값은 모두 비밀값으로 넣어요 (레포가 공개라서 메일 주소 등을 파일에 두지 않아요).
   //   npx wrangler secret put NOTION_TOKEN
   //   npx wrangler secret put ACCESS_TEAM_DOMAIN   예: hanseo.cloudflareaccess.com
