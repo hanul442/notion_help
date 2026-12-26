@@ -68,6 +68,7 @@ export function Home({ snap, store, openTask, openCapture, go }: ScreenProps) {
           </div>
           <button className="capture" style={{ marginTop: 12 }} onClick={openCapture}>
             <Icon name="clip" /> 떠오른 것 붙여넣기 · 수집
+            {store.outbox > 0 && <span className="tag amber" style={{ marginLeft: 8 }}>보낼 것 {store.outbox}줄</span>}
           </button>
           <div className="card" style={{ marginTop: 12 }}>
             <h2>

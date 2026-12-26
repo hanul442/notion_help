@@ -60,10 +60,21 @@ export const P = {
     keep: "ᴋᴇᴇᴘ",
     problem: "ᴘʀᴏʙʟᴇᴍ",
     try: "ᴛʀʏ",
+    highlight: "ʜɪɢʜʟɪɢʜᴛ",
+    score: "ꜱᴄᴏʀᴇ",
+    done: "ᴅᴏɴᴇ",
+    tier: "ᴛɪᴇʀ",
+    upper: "ᴜᴘᴘᴇʀ ʀᴇᴠɪᴇᴡ",
   },
 } as const;
 
 export const PERIOD_DAY = "ᴅᴀʏ";
+/** 노션 ᴘᴇʀɪᴏᴅ 값 → 화면 이름 */
+export const PERIOD_KIND = { "ᴡᴇᴇᴋ": "week", "ᴍᴏɴᴛʜ": "month", "ǫᴜᴀʀᴛᴇʀ": "quarter", "ʏᴇᴀʀ": "year" } as const;
+/** 매일 회고 템플릿 (review-sync 와 같은 것) */
+export const DAY_TEMPLATE = "438a6db0-0390-816b-aa85-ed1c08e3ee1b";
+/** 이번 묶음에 넣는 주·달·분기·년 회고 기간 */
+export const PERIOD_REVIEW_DAYS = 370;
 
 /** ᴄᴏɴᴛᴇɴᴛ 의 ꜱᴛᴀɢᴇ 중 티어 점수에 들어가는 값 */
 export const UPLOAD_DONE = "업로드 완료";
@@ -77,6 +88,16 @@ export const HABITS = {
   workout: "ᴡᴏʀᴋᴏᴜᴛ",
 } as const;
 export type HabitKey = keyof typeof HABITS;
+
+/** 습관 체크 → 노션 습관 폴더(ʜᴀʙɪᴛꜱ 켜짐). 체크하면 그 폴더에 완료 할 일이 하나 생겨서
+ * 노션 ᴀʀᴇᴀ ꜱᴄᴏʀᴇ 수식이 7개마다 30점을 줘요 (2026-12-26 한서님이 정한 분야). */
+export const HABIT_FOLDERS: Record<HabitKey, string> = {
+  water: "442a6db0-0390-8199-9dd3-cb5cb7a75f6e", // ᴡᴀᴛᴇʀ ᴅᴀɪʟʏ · ʙᴏᴅʏ
+  read: "442a6db0-0390-815c-977d-e0259f9178d3", // ʀᴇᴀᴅ ᴅᴀɪʟʏ · ᴀᴄᴀᴅᴇᴍɪᴄ
+  longform: "442a6db0-0390-813e-a3f1-e3c823c8beb0", // ʟᴏɴɢꜰᴏʀᴍ ᴅᴀɪʟʏ · ᴄʀᴇᴀᴛɪᴠᴇ
+  english: "442a6db0-0390-817d-86f4-cbcb48d50e7d", // ᴇɴɢʟɪꜱʜ ᴅᴀɪʟʏ · ᴀᴄᴀᴅᴇᴍɪᴄ
+  workout: "438a6db0-0390-8197-9505-d7e5071f0822", // ᴡᴏʀᴋᴏᴜᴛ 3x ᴀ ᴡᴇᴇᴋ · ʙᴏᴅʏ
+};
 
 /** 붙여넣기로 들어온 메모의 ᴛʏᴘᴇ */
 export const CAPTURE_MEMO_TYPE = "아이디어";

@@ -9,14 +9,14 @@ import type { Snapshot, StatPoint } from "../shared/types";
  * - 화면에서 고친 건 노션에 쓴 뒤 KV 묶음도 바로 고쳐요.
  * - 상태별 개수 기록(history)은 따로 두고 하루 한 번만 더해요.
  */
-export const KEY = "snapshot:v3";
+export const KEY = "snapshot:v4";
 export const HISTORY_KEY = "history:v1";
 const LOCK = "snapshot:refreshing";
 export const FRESH_MS = 60_000;
 
 export async function readSnapshot(env: Env): Promise<Snapshot | null> {
   const s = await env.CACHE.get<Snapshot>(KEY, "json");
-  return s && s.version === 3 ? s : null;
+  return s && s.version === 4 ? s : null;
 }
 
 export async function writeSnapshot(env: Env, s: Snapshot) {

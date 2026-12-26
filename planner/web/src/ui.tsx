@@ -155,16 +155,20 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 // ── 오늘 습관 체크 ──
 export function HabitToggles({ snap, store }: { snap: Snapshot; store: Store }) {
   const today = snap.days.find((d) => d.date === snap.today);
-  if (!today) return <div className="empty">오늘 회고 페이지가 아직 없어요. 자정에 만들어지면 여기서 체크할 수 있어요.</div>;
+  // 오늘 회고 페이지가 아직 없어도 체크할 수 있어요. 처음 누를 때 Worker가 페이지를 만들어요(몇 초 걸려요).
+  const on = (k: (typeof HABIT_KEYS)[number]) => !!today?.habits[k];
   return (
-    <div className="chips">
-      {HABIT_KEYS.map((k) => (
-        <button key={k} className={`chip${today.habits[k] ? " on" : ""}`} aria-pressed={today.habits[k]} onClick={() => store.toggleHabit(k, !today.habits[k])}>
-          {today.habits[k] ? "✓ " : ""}
-          {HABIT_LABEL[k]}
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="chips">
+        {HABIT_KEYS.map((k) => (
+          <button key={k} className={`chip${on(k) ? " on" : ""}`} aria-pressed={on(k)} onClick={() => store.toggleHabit(k, !on(k))}>
+            {on(k) ? "✓ " : ""}
+            {HABIT_LABEL[k]}
+          </button>
+        ))}
+      </div>
+      {!today && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>오늘 회고 페이지가 아직 없어서, 처음 누를 때 만들어요.</div>}
+    </>
   );
 }
 
@@ -189,7 +193,15 @@ export function CaptureSheet({ snap, store, onClose }: { snap: Snapshot; store: 
     try {
       const r = await store.classify(text);
       setItems(r.items);
-      setAi(r.ai === "used" ? "무료 AI와 규칙으로 나눴어요. 틀린 것만 고쳐 주세요." : r.ai === "skipped" ? "규칙만으로 다 나눴어요." : "AI가 지금 안 돼서 규칙으로만 나눴어요. 못 정한 줄은 할 일로 보관함에 들어가요.");
+      setAi(
+        r.ai === "used"
+          ? "무료 AI와 규칙으로 나눴어요. 틀린 것만 고쳐 주세요."
+          : r.ai === "skipped"
+            ? "규칙만으로 다 나눴어요."
+            : r.ai === "offline"
+              ? "지금 인터넷이 안 돼서 폰에서 규칙으로만 나눴어요. 넣기를 누르면 폰에 두었다가 연결되면 보내요."
+              : "AI가 지금 안 돼서 규칙으로만 나눴어요. 못 정한 줄은 할 일로 보관함에 들어가요.",
+      );
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -210,6 +222,7 @@ export function CaptureSheet({ snap, store, onClose }: { snap: Snapshot; store: 
       } else {
         setText("");
         onClose();
+        if (r.queued) store.setError(`인터넷이 안 돼서 ${r.queued}줄을 폰에 두었어요. 연결되면 알아서 보내요.`);
       }
     } catch (e) {
       setErr((e as Error).message);

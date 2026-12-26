@@ -62,6 +62,22 @@ export interface DayReview {
   try: string;
   habits: Record<HabitKey, boolean>;
 }
+export type PeriodKind = "week" | "month" | "quarter" | "year";
+/** 주·달·분기·년 회고 (페이지는 review-sync 가 만들어요) */
+export interface PeriodReview {
+  id: string;
+  kind: PeriodKind;
+  name: string;
+  start: string;
+  end: string;
+  keep: string;
+  problem: string;
+  try: string;
+  highlight: string;
+  score: number | null; // 만족도 1~10
+  done: boolean;
+  tier: string; // review-sync 가 23:50에 적는 티어 기록
+}
 /** 업로드 끝낸 콘텐츠 (티어 점수용) */
 export interface Upload {
   id: string;
@@ -80,7 +96,7 @@ export interface StatPoint {
   scores?: Record<string, number>; // 분야 id → 그날 시즌 점수
 }
 export interface Snapshot {
-  version: 3;
+  version: 4;
   builtAt: string;
   today: string;
   areas: Area[];
@@ -88,6 +104,7 @@ export interface Snapshot {
   tasks: Task[];
   memos: Memo[];
   uploads: Upload[]; // 지난 시즌 시작부터 업로드 끝낸 콘텐츠
+  periods: PeriodReview[]; // 최근 1년 주·달·분기·년 회고 (시작일 오름차순)
   days: DayReview[]; // 최근 1년 매일 회고 (날짜 오름차순)
   history: StatPoint[];
 }

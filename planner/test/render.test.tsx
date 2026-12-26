@@ -12,7 +12,7 @@ import type { ScreenProps } from "../web/src/App";
 
 const snap = makeDemo();
 const noop = async () => undefined as any;
-const store = { snap, loading: false, error: null, setError: () => {}, reload: noop, patchTask: noop, addTask: noop, toggleHabit: noop, saveReview: noop, classify: noop, commit: noop, memoDone: noop } as any;
+const store = { snap, loading: false, error: null, setError: () => {}, reload: noop, patchTask: noop, addTask: noop, toggleHabit: noop, saveReview: noop, classify: noop, commit: noop, memoDone: noop, savePeriod: noop, outbox: 2, flush: noop } as any;
 const props: ScreenProps = { snap, store, openTask: () => {}, openCapture: () => {}, go: () => {} };
 
 describe("화면 그리기", () => {
@@ -22,7 +22,7 @@ describe("화면 그리기", () => {
     ["습관", Habits, "1년 달력"],
     ["관리", Manage, "보관함"],
     ["성과", Stats, "지난 시즌"],
-    ["회고·메모", Review, "오늘 회고 세 줄"],
+    ["회고·메모", Review, "기간 회고"],
   ] as const) {
     it(`${name} 화면`, () => {
       const html = renderToString(<C {...props} />);
