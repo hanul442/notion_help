@@ -87,7 +87,7 @@ export function App() {
             <h1>{cur.title}</h1>
           </div>
           <div className="tools">
-            <button className="iconbtn" aria-label="노션에서 새로 읽기" onClick={() => store.reload(true)} disabled={store.loading}>
+            <button className="iconbtn" aria-label="새로 읽기" onClick={() => store.reload(true)} disabled={store.loading}>
               <Icon name="refresh" size={18} />
             </button>
             <button className="iconbtn" aria-label={theme === "dark" ? "밝게" : "어둡게"} onClick={toggleTheme}>
@@ -102,7 +102,7 @@ export function App() {
           </div>
         ) : (
           <div className="card">
-            <div className="empty">{store.error ?? "노션에서 불러오는 중이에요…"}</div>
+            <div className="empty">{store.error ?? "불러오는 중이에요…"}</div>
           </div>
         )}
       </main>

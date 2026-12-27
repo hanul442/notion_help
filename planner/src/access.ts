@@ -2,7 +2,7 @@ import type { Env } from "./env";
 
 /**
  * Cloudflare Access가 붙여 주는 로그인 표(Cf-Access-Jwt-Assertion)를 Worker가 한 번 더 확인해요.
- * Access 설정이 빠지거나 잘못돼도 노션 데이터가 밖으로 나가지 않게 하려는 거예요.
+ * Access 설정이 빠지거나 잘못돼도 데이터가 밖으로 나가지 않게 하려는 거예요.
  * 설정값이 비어 있으면 모두 막아요.
  */
 export interface AccessResult {

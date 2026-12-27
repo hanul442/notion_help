@@ -72,7 +72,6 @@ export function dueText(t: Task, today: string): { text: string; cls: string } |
   if (diff === 1) return { text: "내일", cls: "warn" };
   return { text: diff <= 7 ? `${diff}일 남음` : fmtDay(t.deadline), cls: "muted" };
 }
-export const notionUrl = (id: string) => `https://www.notion.so/${id.replace(/-/g, "")}`;
 export const pct = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
 
 // ── 할 일 한 줄 ──
@@ -106,6 +105,10 @@ export function TaskSheet({ t, snap, store, onClose }: { t: Task; snap: Snapshot
   const folders = snap.folders.filter((f) => !f.habits).sort((a, b) => a.name.localeCompare(b.name, "ko"));
   return (
     <Sheet onClose={onClose} title={task.name || "(이름 없음)"}>
+      <div className="field">
+        <label htmlFor="tn">이름</label>
+        <input id="tn" type="text" defaultValue={task.name} key={task.id} maxLength={200} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== task.name && store.patchTask(task.id, { name: e.target.value.trim() })} />
+      </div>
       <div className="field">
         <label>상태</label>
         <div className="chips">
@@ -148,10 +151,7 @@ export function TaskSheet({ t, snap, store, onClose }: { t: Task; snap: Snapshot
           ))}
         </select>
       </div>
-      <div style={{ display: "flex", gap: 8, justifyContent: "space-between", marginTop: 8 }}>
-        <a className="btn ghost" href={notionUrl(task.id)} target="_blank" rel="noreferrer">
-          노션에서 열기
-        </a>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
         <button className="btn primary" onClick={onClose}>
           닫기
         </button>
@@ -199,6 +199,88 @@ export function HabitToggles({ snap, store }: { snap: Snapshot; store: Store }) 
       {low && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>저전력 날이라 물·영어만 하면 연속 기록이 이어져요. 나머지는 오늘 쉬어요.</div>}
       {!today && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>오늘 회고 페이지가 아직 없어서, 처음 누를 때 만들어요.</div>}
     </>
+  );
+}
+
+// ── 폴더 만들기·고치기 (노션 대신) ──
+export function FolderSheet({ folder, snap, store, onClose, parentId }: { folder: Folder | null; snap: Snapshot; store: Store; onClose: () => void; parentId?: string | null }) {
+  const [f, setF] = useState<Omit<Folder, "id">>({
+    name: folder?.name ?? "",
+    goal: folder?.goal ?? "",
+    areaId: folder?.areaId ?? snap.areas[0]?.id ?? null,
+    parentId: folder?.parentId ?? parentId ?? null,
+    start: folder?.start ?? null,
+    end: folder?.end ?? null,
+    habits: folder?.habits ?? false,
+  });
+  const [busy, setBusy] = useState(false);
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const parents = snap.folders.filter((x) => x.id !== folder?.id && !x.habits).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  const bad = !f.name.trim() ? "이름을 적어 주세요." : f.start && f.end && f.end < f.start ? "끝나는 날이 시작하는 날보다 빨라요." : null;
+  const save = async () => {
+    if (bad) return;
+    setBusy(true);
+    const done = await store.saveFolder(folder?.id ?? null, { ...f, name: f.name.trim(), goal: f.goal.trim() });
+    setBusy(false);
+    if (done) onClose();
+  };
+  return (
+    <Sheet onClose={onClose} title={folder ? "폴더 고치기" : "새 폴더"}>
+      <div className="field">
+        <label htmlFor="fn">이름</label>
+        <input id="fn" type="text" value={f.name} maxLength={100} onChange={(e) => set("name", e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="fg">목표</label>
+        <input id="fg" type="text" value={f.goal} maxLength={300} onChange={(e) => set("goal", e.target.value)} placeholder="이 폴더로 이루고 싶은 것 한 줄" />
+      </div>
+      <div className="field">
+        <label htmlFor="fa">분야</label>
+        <select id="fa" value={f.areaId ?? ""} onChange={(e) => set("areaId", e.target.value || null)}>
+          <option value="">분야 없음</option>
+          {snap.areas.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="fp">위 폴더</label>
+        <select id="fp" value={f.parentId ?? ""} onChange={(e) => set("parentId", e.target.value || null)}>
+          <option value="">맨 위</option>
+          {parents.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <div>
+          <label htmlFor="fs">시작</label>
+          <input id="fs" type="date" value={f.start ?? ""} onChange={(e) => set("start", e.target.value || null)} />
+        </div>
+        <div>
+          <label htmlFor="fe">마감</label>
+          <input id="fe" type="date" value={f.end ?? ""} onChange={(e) => set("end", e.target.value || null)} />
+        </div>
+      </div>
+      <div className="field">
+        <button className={`chip${f.habits ? " on" : ""}`} aria-pressed={f.habits} onClick={() => set("habits", !f.habits)}>
+          {f.habits ? "✓ 습관 폴더" : "습관 폴더로 쓰기"}
+        </button>
+      </div>
+      {bad && f.name && <div className="warn" style={{ fontSize: 13, marginBottom: 8 }}>{bad}</div>}
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <button className="btn ghost" onClick={onClose}>
+          그만두기
+        </button>
+        <button className="btn primary" disabled={!!bad || busy} onClick={save}>
+          {busy ? "저장하는 중…" : folder ? "저장" : "만들기"}
+        </button>
+      </div>
+    </Sheet>
   );
 }
 

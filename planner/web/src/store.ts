@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CaptureItem, Energy, HabitKey, Memo, PeriodReview, Snapshot, Task } from "../../shared/types";
+import type { CaptureItem, Energy, Folder, HabitKey, Memo, PeriodReview, Snapshot, Task } from "../../shared/types";
 import { mergeResults, ruleClassify, splitLines } from "../../shared/classify";
 import { applyTaskPatch, type TaskPatch } from "../../shared/patch";
 import { localDay } from "../../shared/dates";
@@ -44,7 +44,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   try {
     data = await res.json();
   } catch {}
-  if (!res.ok) throw new Error(data?.error ?? (res.status === 403 ? "다시 로그인해 주세요." : "잠깐 문제가 생겼어요."));
+  if (!res.ok) throw Object.assign(new Error(data?.error ?? (res.status === 403 ? "다시 로그인해 주세요." : "잠깐 문제가 생겼어요.")), { status: res.status });
   return data as T;
 }
 
@@ -60,7 +60,7 @@ function loadLocal(): Snapshot | null {
 /**
  * 화면 데이터 한 곳.
  * - 열자마자 폰에 저장해 둔 지난 묶음을 먼저 보여 주고, 뒤에서 새 묶음을 받아요.
- * - 체크는 화면에 먼저 반영하고 노션에 써요. 실패하면 다시 받아서 화면이 틀린 채로 남지 않게 해요.
+ * - 체크는 화면에 먼저 반영하고 서버(D1)에 써요. 실패하면 다시 받아서 화면이 틀린 채로 남지 않게 해요.
  */
 export function useStore() {
   const [snap, setSnapState] = useState<Snapshot | null>(() => loadLocal());
@@ -227,7 +227,30 @@ export function useStore() {
     }
   }, [setSnap, fail]);
 
-  return { snap, loading, error, setError, reload: load, patchTask, addTask, toggleHabit, saveReview, classify, commit, memoDone, savePeriod, outbox: outbox.length, flush };
+  /** 폴더 만들기(id 없음)·고치기. 성공하면 만든·고친 폴더를 돌려줘요. */
+  const saveFolder = useCallback(async (id: string | null, fields: Partial<Omit<Folder, "id">>): Promise<Folder | null> => {
+    try {
+      const { folder } = id ? await call<{ folder: Folder }>("PATCH", `/api/folders/${id}`, fields) : await call<{ folder: Folder }>("POST", "/api/folders", fields);
+      setSnap((s) => ({ ...s, folders: s.folders.some((f) => f.id === folder.id) ? s.folders.map((f) => (f.id === folder.id ? folder : f)) : [...s.folders, folder] }));
+      return folder;
+    } catch (e) {
+      fail(e);
+      return null;
+    }
+  }, [setSnap, fail]);
+
+  /** 백업이나 노션에서 옮긴 파일 넣기. 이미 데이터가 있으면 409 로 와요. */
+  const importData = useCallback(async (data: unknown, replace: boolean): Promise<{ ok: true; counts: Record<string, number> } | { ok: false; conflict: boolean; error: string }> => {
+    try {
+      const r = await call<{ counts: Record<string, number> }>("POST", "/api/import", { ...(data as object), replace });
+      await load(true);
+      return { ok: true, counts: r.counts };
+    } catch (e: any) {
+      return { ok: false, conflict: e?.status === 409, error: e?.message ?? "넣지 못했어요." };
+    }
+  }, [load]);
+
+  return { snap, loading, error, setError, reload: load, patchTask, addTask, toggleHabit, saveReview, classify, commit, memoDone, savePeriod, saveFolder, importData, outbox: outbox.length, flush };
 }
 
 export type Store = ReturnType<typeof useStore>;

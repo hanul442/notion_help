@@ -103,7 +103,7 @@ export function Stats({ snap }: ScreenProps) {
               ]}
             />
           ) : (
-            <div className="empty">이 그래프는 노션에 지난 기록이 없어서 {h[0] ? fmtDay(h[0].date) : "오늘"}부터 하루에 한 점씩 쌓여요. 내일부터 선이 보여요.</div>
+            <div className="empty">이 그래프는 지난 기록이 없어서 {h[0] ? fmtDay(h[0].date) : "오늘"}부터 하루에 한 점씩 쌓여요. 내일부터 선이 보여요.</div>
           )}
         </div>
         <div className="card">

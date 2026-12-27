@@ -5,7 +5,7 @@ import { Bars } from "./charts";
 import type { PeriodKind, PeriodReview, Snapshot } from "../../shared/types";
 import { HABIT_KEYS } from "../../shared/types";
 import type { Store } from "./store";
-import { fmtDay, notionUrl, wd } from "./ui";
+import { fmtDay, wd } from "./ui";
 
 export const ENERGY_COLOR = { 풀: "var(--accent)", 보통: "var(--sage)", 저전력: "var(--faint)", 없음: "var(--line-2)" } as const;
 
@@ -86,7 +86,7 @@ export function PeriodReviewCard({ snap, store }: { snap: Snapshot; store: Store
         ))}
       </div>
       {!cur ? (
-        <div className="empty">{KIND_LABEL[kind]} 회고 페이지가 아직 없어요. 노션 review-sync 가 자정에 만들어요.</div>
+        <div className="empty">{KIND_LABEL[kind]} 회고가 아직 없어요. 새로고침하면 이번 기간 회고가 생겨요.</div>
       ) : (
         <>
           <div className="field">
@@ -147,9 +147,6 @@ export function PeriodReviewCard({ snap, store }: { snap: Snapshot; store: Store
             <button className={`btn${cur.done ? "" : " primary"}`} onClick={() => (store.savePeriod(cur.id, { done: !cur.done }), flash())}>
               {cur.done ? "다 쓴 표시 지우기" : "다 썼어요"}
             </button>
-            <a className="btn ghost" href={notionUrl(cur.id)} target="_blank" rel="noreferrer">
-              노션에서 열기
-            </a>
           </div>
         </>
       )}

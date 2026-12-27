@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { habitCount } from "../../../shared/analytics";
-import { fmtLong, notionUrl, fmtDay } from "../ui";
+import { fmtLong, fmtDay } from "../ui";
 import type { ScreenProps } from "../App";
 import { PeriodReviewCard } from "../period";
 
@@ -77,9 +77,6 @@ export function Review({ snap, store, go }: ScreenProps) {
                 {[m.type, snap.folders.find((f) => f.id === m.folderId)?.name, fmtDay(m.createdAt)].filter(Boolean).join(" · ")}
               </div>
             </div>
-            <a className="btn small ghost" href={notionUrl(m.id)} target="_blank" rel="noreferrer">
-              열기
-            </a>
             <button className="btn small" onClick={() => store.memoDone(m.id)}>
               정리 끝
             </button>

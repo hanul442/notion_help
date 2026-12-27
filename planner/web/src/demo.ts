@@ -149,6 +149,17 @@ export function installDemo() {
       snap.memos = snap.memos.filter((m) => !p.endsWith(m.id));
       return ok({ ok: true });
     }
+    if (method === "POST" && p === "/api/folders") {
+      const f = { id: `nf${++n}`, name: body.name, goal: body.goal ?? "", areaId: body.areaId ?? null, parentId: body.parentId ?? null, start: body.start ?? null, end: body.end ?? null, habits: !!body.habits };
+      snap.folders.push(f);
+      return ok({ folder: f }, 201);
+    }
+    const fo = p.match(/^\/api\/folders\/(.+)$/);
+    if (method === "PATCH" && fo) {
+      snap.folders = snap.folders.map((f) => (f.id === fo[1] ? { ...f, ...body } : f));
+      return ok({ folder: snap.folders.find((f) => f.id === fo[1]) });
+    }
+    if (method === "POST" && p === "/api/import") return ok({ error: "미리보기에서는 가져오기를 할 수 없어요." }, 400);
     return ok({ error: "없는 주소예요." }, 404);
   };
 }

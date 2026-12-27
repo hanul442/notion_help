@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { burnUp, computeProgress, isDone, isOpen, projectFolders, subtreeIds, tasksIn } from "../../../shared/analytics";
 import { Lines } from "../charts";
-import { CountUp, fmtDay, Icon, notionUrl, pct, TaskRow } from "../ui";
+import { CountUp, fmtDay, Icon, pct, TaskRow } from "../ui";
 import type { ScreenProps } from "../App";
 
 export function Projects({ snap, store, openTask }: ScreenProps) {
@@ -99,9 +99,6 @@ export function Projects({ snap, store, openTask }: ScreenProps) {
                   <div className="title">{m.name}</div>
                   <div className="meta">{[m.type, fmtDay(m.createdAt)].filter(Boolean).join(" · ")}</div>
                 </div>
-                <a className="btn small ghost" href={notionUrl(m.id)} target="_blank" rel="noreferrer">
-                  열기
-                </a>
               </div>
             ))}
           </div>

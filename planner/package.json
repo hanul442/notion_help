@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "한 걸음 플래너: Cloudflare Worker(화면 + 노션 중계) + 노션 DB",
+  "description": "한 걸음 플래너: Cloudflare Worker(화면 + API) + D1",
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev",

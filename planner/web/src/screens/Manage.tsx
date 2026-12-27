@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { energyOf, isDone, isOverdue, isPostponed, stateOf } from "../../../shared/analytics";
 import { addDays, weekday } from "../../../shared/dates";
-import type { State, Task } from "../../../shared/types";
-import { fmtDay, notionUrl, TaskRow } from "../ui";
+import type { Folder, State, Task } from "../../../shared/types";
+import { fmtDay, FolderSheet, TaskRow } from "../ui";
+import { DataCard } from "../data";
 import { AddTask } from "./Projects";
 import type { ScreenProps } from "../App";
 
-type Tab = "inbox" | "board" | "late" | "folders";
+type Tab = "inbox" | "board" | "late" | "folders" | "data";
 const BOARD: State[] = ["할 일", "진행 중", "막힘", "완료"];
 const NEXT: Partial<Record<State, State>> = { "할 일": "진행 중", "진행 중": "완료", "막힘": "진행 중" };
 
@@ -14,6 +15,7 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
   const [tab, setTab] = useState<Tab>("inbox");
   const [energy, setEnergy] = useState<"all" | "big" | "small">("all");
   const [col, setCol] = useState<State>("할 일");
+  const [editing, setEditing] = useState<{ folder: Folder | null; parentId?: string | null } | null>(null);
   const { tasks, today } = snap;
   const inbox = tasks.filter((t) => stateOf(t) === "보관함");
   const overdue = tasks.filter((t) => isOverdue(t, today)).sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? ""));
@@ -35,6 +37,7 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
             ["board", "상태 보드"],
             ["late", `기한초과·연기 ${overdue.length + postponed.length}`],
             ["folders", "분야·폴더"],
+            ["data", "가져오기·백업"],
           ] as [Tab, string][]
         ).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
@@ -170,29 +173,40 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
       )}
 
       {tab === "folders" && (
+        <div style={{ marginBottom: 12 }}>
+          <button className="btn" onClick={() => setEditing({ folder: null })}>
+            + 새 폴더
+          </button>
+        </div>
+      )}
+      {tab === "folders" && (
         <div className="grid two">
           {snap.areas.map((a) => {
-            const fs = folders.filter((f) => f.areaId === a.id && !f.parentId);
+            // 맨 위 폴더 바로 아래에 하위 폴더를 들여 써서 보여 줘요.
+            const tops = folders.filter((f) => f.areaId === a.id && !f.parentId);
+            const fs = tops.flatMap((t) => [t, ...folders.filter((c) => c.parentId === t.id)]);
             return (
               <div className="card" key={a.id}>
                 <h2>
-                  {a.name} <small>폴더 {fs.length}</small>
+                  <span>
+                    {a.name} <small>폴더 {fs.length}</small>
+                  </span>
                 </h2>
                 {fs.length === 0 && <div className="empty">폴더가 없어요.</div>}
                 {fs.map((f) => {
                   const mine = tasks.filter((t) => t.folderId === f.id);
                   return (
-                    <div className="row" key={f.id}>
+                    <div className="row" key={f.id} style={f.parentId ? { paddingLeft: 16 } : undefined}>
                       <div className="grow">
-                        <div className="title">{f.name}</div>
+                        <div className="title">{f.parentId ? "└ " : ""}{f.name}</div>
                         <div className="meta">
                           할 일 {mine.filter((t) => !isDone(t) && stateOf(t) !== "취소").length} · 끝낸 일 {mine.filter(isDone).length}
                           {f.end ? ` · 마감 ${fmtDay(f.end)}` : ""}
                         </div>
                       </div>
-                      <a className="btn small ghost" href={notionUrl(f.id)} target="_blank" rel="noreferrer">
-                        노션에서 고치기
-                      </a>
+                      <button className="btn small ghost" onClick={() => setEditing({ folder: f })}>
+                        고치기
+                      </button>
                     </div>
                   );
                 })}
@@ -201,6 +215,8 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
           })}
         </div>
       )}
+      {tab === "data" && <DataCard snap={snap} store={store} />}
+      {editing && <FolderSheet folder={editing.folder} parentId={editing.parentId} snap={snap} store={store} onClose={() => setEditing(null)} />}
     </>
   );
 }
