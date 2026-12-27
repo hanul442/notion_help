@@ -17,7 +17,7 @@ const props: ScreenProps = { snap, store, openTask: () => {}, openCapture: () =>
 
 describe("화면 그리기", () => {
   for (const [name, C, must] of [
-    ["홈", Home, "프로젝트 진행률"],
+    ["홈", Home, "지금 할 것"],
     ["프로젝트", Projects, "포트폴리오"],
     ["습관", Habits, "1년 달력"],
     ["관리", Manage, "보관함"],
