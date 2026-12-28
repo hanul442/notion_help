@@ -1,6 +1,9 @@
-// 홈 가운데 큰 원. 모양은 둘 중에 골라요(바꿀 수 있어요).
+import { ThinkingOrb } from "thinking-orbs";
+import { DOT_STATES, DotOrb, type OrbState } from "./dotorb";
+// 홈 가운데 큰 원. 모양은 셋 중에 골라요(바꿀 수 있어요).
 //  · 물: 오늘 진행률만큼 물이 차오르고, 누르면 25분 집중 타이머.
-//  · 구슬: 색이 번지는 그라데이션 구슬. 둘레 선이 진행률, 누르면 AI에게 묻기.
+//  · 구슬: 색이 번지는 그라데이션 구슬 여섯 가지(상황마다 바뀜), 누르면 AI에게 묻기. AI 생각 중엔 위에 점 구슬이 돌아요.
+//  · 점: 점으로 된 3D 구슬(thinking-orbs, MIT © Jakub Antalik) 아홉 가지, 누르면 AI에게 묻기.
 // 타이머는 폰에 저장해 두어서 앱을 닫았다 열어도 이어져요. 끝나면 고른 할 일에 집중 기록을 남겨요.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isOpen } from "../../shared/analytics";
@@ -12,7 +15,7 @@ import { CountUp, Icon, Sheet } from "./ui";
 export const FOCUS_MIN = 25;
 const KEY = "hangeoreum:focus";
 const LOOK = "hangeoreum:orb-look";
-type Look = "water" | "aura";
+type Look = "water" | "aura" | "dots";
 
 interface Running {
   taskId: string | null;
@@ -89,6 +92,8 @@ export function pickMood(o: { running: boolean; thinking: boolean; allDone: bool
   if (o.energy === "저전력") return "low";
   return "calm";
 }
+/** 점 구슬 모양일 때 상황별로 고르는 점 구슬 (한서님이 바꿀 수 있는 기본값). */
+export const DOT_FOR_MOOD: Record<Mood, OrbState> = { calm: "breathing", full: "working", low: "breathing", think: "searching", focus: "weaving", done: "shaping" };
 export function Aura({ mood = "calm", small = false }: { mood?: Mood; small?: boolean }) {
   return (
     <span className={`aura-wrap${small ? " small" : ""}`} aria-hidden="true">
@@ -123,7 +128,12 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
   const [gallery, setGallery] = useState(false);
   const todayEnergy = snap.days.find((d) => d.date === snap.today)?.energy ?? null;
   const mood: Mood = peek ?? pickMood({ running: !!run, thinking, allDone: planned > 0 && done >= planned, energy: todayEnergy });
-  const [look, setLookState] = useState<Look>(() => (ls.get(LOOK) === "aura" ? "aura" : "water"));
+  const [look, setLookState] = useState<Look>(() => {
+    const v = ls.get(LOOK);
+    return v === "aura" || v === "dots" ? v : "water";
+  });
+  const [peekDot, setPeekDot] = useState<OrbState | null>(null);
+  const dotState: OrbState = peekDot ?? DOT_FOR_MOOD[mood];
   const setLook = (l: Look) => {
     setLookState(l);
     ls.set(LOOK, l);
@@ -195,14 +205,24 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
           <button role="radio" aria-checked={look === "aura"} className={look === "aura" ? "on" : ""} onClick={() => setLook("aura")}>
             구슬
           </button>
+          <button role="radio" aria-checked={look === "dots"} className={look === "dots" ? "on" : ""} onClick={() => setLook("dots")}>
+            점
+          </button>
         </div>
       )}
       <button
         className="orb"
-        onClick={() => (run ? pause() : look === "aura" ? setAsking(true) : setPicking(true))}
-        aria-label={run ? (run.pausedAt ? "다시 시작" : "잠깐 멈추기") : look === "aura" ? `오늘 ${Math.round(pct * 100)}%, 눌러서 AI에게 묻기` : `오늘 ${Math.round(pct * 100)}%, 눌러서 집중 시작`}
+        onClick={() => (run ? pause() : look !== "water" ? setAsking(true) : setPicking(true))}
+        aria-label={run ? (run.pausedAt ? "다시 시작" : "잠깐 멈추기") : look !== "water" ? `오늘 ${Math.round(pct * 100)}%, 눌러서 AI에게 묻기` : `오늘 ${Math.round(pct * 100)}%, 눌러서 집중 시작`}
       >
-        {look === "aura" ? <Aura mood={mood} /> : <Water level={run ? Math.min(1, elapsed / total) : pct} tone={run ? "deep" : "sage"} />}
+        {look === "aura" ? (
+          <>
+            <Aura mood={mood} />
+            {mood === "think" && <DotOrb state="searching" dark className="dot-over" />}
+          </>
+        ) : look === "dots" ? (
+          <DotOrb state={dotState} speed={mood === "low" && !peekDot ? 0.6 : 1} />
+        ) : <Water level={run ? Math.min(1, elapsed / total) : pct} tone={run ? "deep" : "sage"} />}
         <span className="orb-text">
           {run ? (
             <>
@@ -217,7 +237,7 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
                 <CountUp value={Math.round(pct * 100)} ms={1100} />
                 <small>%</small>
               </span>
-              <span className="orb-sub">{planned > 0 ? `${done} / ${planned} 끝냄` : "지금 할 것을 정해 보세요"}{look === "aura" ? " · 눌러서 AI" : ""}</span>
+              <span className="orb-sub">{planned > 0 ? `${done} / ${planned} 끝냄` : "지금 할 것을 정해 보세요"}{look !== "water" ? " · 눌러서 AI" : ""}</span>
             </>
           )}
         </span>
@@ -246,7 +266,7 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
           </>
         )}
       </div>
-      {!run && <span className="orb-foot">{finished ?? (focusToday > 0 ? `오늘 집중 ${focusToday}분` : look === "aura" ? "구슬을 누르면 AI가 플래너를 보고 답해요" : "원을 누르면 25분 집중 타이머가 돼요")}</span>}
+      {!run && <span className="orb-foot">{finished ?? (focusToday > 0 ? `오늘 집중 ${focusToday}분` : look !== "water" ? "구슬을 누르면 AI가 플래너를 보고 답해요" : "원을 누르면 25분 집중 타이머가 돼요")}</span>}
       {picking && <FocusPicker snap={snap} onPick={start} onClose={() => setPicking(false)} />}
       {!run && look === "aura" && (
         <button className="btn ghost small aura-gallery-toggle" onClick={() => (setGallery(!gallery), setPeek(null))} aria-expanded={gallery}>
@@ -264,7 +284,23 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
           <p className="muted small">누르면 큰 구슬로 잠깐 바꿔 봐요. 평소엔 상황에 따라 저절로 바뀌어요.</p>
         </div>
       )}
-      {asking && <AskSheet store={store} mood={mood} onBusy={setThinking} onClose={() => (setAsking(false), setThinking(false))} />}
+      {!run && look === "dots" && (
+        <button className="btn ghost small aura-gallery-toggle" onClick={() => (setGallery(!gallery), setPeekDot(null))} aria-expanded={gallery}>
+          {gallery ? "점 구슬 아홉 가지 닫기" : "점 구슬 아홉 가지 보기"}
+        </button>
+      )}
+      {!run && look === "dots" && gallery && (
+        <div className="aura-gallery" role="radiogroup" aria-label="점 구슬 미리 보기">
+          {DOT_STATES.map((d) => (
+            <button key={d.id} role="radio" aria-checked={dotState === d.id} className={`aura-pick${dotState === d.id ? " on" : ""}`} onClick={() => setPeekDot(peekDot === d.id ? null : d.id)}>
+              <ThinkingOrb state={d.id} size={64} aria-label={d.label} />
+              <span>{d.label}</span>
+            </button>
+          ))}
+          <p className="muted small">누르면 큰 구슬로 잠깐 바꿔 봐요. 점 구슬: thinking-orbs (MIT, Jakub Antalik)</p>
+        </div>
+      )}
+      {asking && <AskSheet store={store} mood={mood} dots={look === "dots"} onBusy={setThinking} onClose={() => (setAsking(false), setThinking(false))} />}
     </section>
   );
 }
@@ -303,7 +339,7 @@ const QUICK: { mode: "today" | "week" | "split"; label: string }[] = [
 ];
 
 /** AI에게 묻기: 빠른 질문 셋 또는 직접 적기. 답은 읽기만 하고 아무것도 바꾸지 않아요. */
-function AskSheet({ store, mood, onBusy, onClose }: { store: Store; mood: Mood; onBusy: (b: boolean) => void; onClose: () => void }) {
+function AskSheet({ store, mood, dots, onBusy, onClose }: { store: Store; mood: Mood; dots: boolean; onBusy: (b: boolean) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   const [mode, setMode] = useState<"today" | "week" | "split" | "free">("free");
   const [busy, setBusy] = useState(false);
@@ -327,7 +363,7 @@ function AskSheet({ store, mood, onBusy, onClose }: { store: Store; mood: Mood; 
   return (
     <Sheet title="AI에게 묻기" onClose={onClose}>
       <div className="ask-head">
-        <Aura mood={busy ? "think" : mood} small />
+        {busy || dots ? <ThinkingOrb state={busy ? "searching" : "breathing"} size={32} className="ask-dot" /> : <Aura mood={mood} small />}
         <p className="muted">{busy ? "플래너를 읽고 생각하는 중이에요…" : "할 일·습관·지난 7일을 보고 짧게 답해요. 아무것도 바꾸지 않아요."}</p>
       </div>
       <div className="chips" style={{ marginBottom: 12 }}>

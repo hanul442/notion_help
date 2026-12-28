@@ -460,8 +460,13 @@ input[type="file"] { width: 100%; font-size: var(--fs-body); color: var(--muted)
 .aura-wrap.small .aura { inset: 14%; background-size: 135% 135%; filter: blur(1px); box-shadow: inset 3px -3px 5px -2px var(--rim1), inset -3px 3px 5px -2px var(--rim2); }
 .aura-wrap.small .aura-halo { filter: blur(5px); }
 :root[data-theme="dark"] .aura-halo { opacity: 0.5; }
-.look-aura .orb { filter: none; width: min(94vw, 440px); margin: -6% 0; }
-.look-aura .orb-num { font-size: clamp(64px, 22vw, 96px); }
+.look-aura .orb, .look-dots .orb { filter: none; width: min(94vw, 440px); margin: -6% 0; }
+.look-aura .orb-num, .look-dots .orb-num { font-size: clamp(64px, 22vw, 96px); }
+/* 점 구슬 (thinking-orbs, MIT © Jakub Antalik) */
+.dot-orb { position: absolute; inset: 8%; width: 84%; height: 84%; display: block; }
+.dot-orb.dot-over { inset: 24%; width: 52%; height: 52%; opacity: 0.9; animation: fade 1.2s ease both; }
+.look-dots .orb-text { padding: 18px 22%; background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 82%, transparent) 55%, transparent); border-radius: 50%; }
+.ask-dot { flex: none; }
 .mood-calm, .mood-done { --a-ink: #1b2230; --a-glow: rgba(255, 255, 255, 0.6); }
 .mood-full, .mood-low, .mood-think, .mood-focus { --a-ink: #ffffff; --a-glow: rgba(20, 20, 40, 0.35); }
 .look-aura .orb-num, .look-aura .orb-k, .look-aura .orb-sub, .look-aura .orb-num small { color: var(--a-ink); text-shadow: 0 1px 16px var(--a-glow); transition: color 1.2s var(--ease); }

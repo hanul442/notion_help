@@ -13,3 +13,18 @@ describe("구슬 고르기", () => {
     expect(pickMood({ ...base, thinking: true, running: true })).toBe("focus");
   });
 });
+
+import { MODE_FRAMES, resolvePreset } from "thinking-orbs";
+import { DOT_FOR_MOOD } from "../web/src/orb";
+import { DOT_STATES } from "../web/src/dotorb";
+
+describe("점 구슬 (thinking-orbs)", () => {
+  it("아홉 가지가 모두 점을 그리고, 상황마다 고른 점 구슬도 그 안에 있어요", () => {
+    expect(DOT_STATES).toHaveLength(9);
+    for (const d of DOT_STATES) {
+      const { mode, opts } = resolvePreset(d.id, 64);
+      expect(MODE_FRAMES[mode](64, 1.2, opts).dots.length).toBeGreaterThan(5);
+    }
+    for (const s of Object.values(DOT_FOR_MOOD)) expect(DOT_STATES.map((d) => d.id)).toContain(s);
+  });
+});
