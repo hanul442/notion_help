@@ -48,7 +48,7 @@ export async function verifyAccess(
   env: Env,
   deps: { fetch?: typeof fetch; now?: () => number } = {},
 ): Promise<AccessResult> {
-  if (skipAccess(env.DEV_SKIP_ACCESS)) return { ok: true, email: "dev@local" };
+  if (skipAccess(env.OPEN_ACCESS) || skipAccess(env.DEV_SKIP_ACCESS)) return { ok: true, email: "open@local" };
   const team = (env.ACCESS_TEAM_DOMAIN ?? "").trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
   const aud = (env.ACCESS_AUD ?? "").trim();
   const allowed = (env.ALLOWED_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);

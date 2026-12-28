@@ -17,7 +17,10 @@
   // 메모 분류용 Cloudflare Workers AI (무료 한도 안에서 써요)
   "ai": { "binding": "AI" },
   // 할 일·폴더·회고를 담는 D1 (대시보드에서 만든 hangeoreum-db). 표는 Worker가 처음 열릴 때 src/sql.ts 대로 만들어요.
-  "d1_databases": [
+  // 한서님 결정(2026-12-28): 잠금(Access) 없이 주소를 아는 사람은 누구나 열 수 있게 둬요.
+  // 대시보드 값은 배포 때 지워질 수 있어서 여기에 둬요. 다시 잠그려면 이 줄을 지우고 Access 비밀값 3개를 넣어요.
+  "vars": { "OPEN_ACCESS": "1" },
+    "d1_databases": [
     {
       "binding": "DB",
       "database_name": "hangeoreum-db",
