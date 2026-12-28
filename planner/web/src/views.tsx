@@ -8,6 +8,21 @@ import type { Area, Folder, Snapshot, State, Task } from "../../shared/types";
 import { fmtDay, Icon } from "./ui";
 
 type Prog = ReturnType<typeof computeProgress>[number];
+/** 상자 너비를 재요 (폰에서 잘리지 않게 크기를 맞추려고). 서버 그리기에선 넓다고 봐요. */
+function useWidth<T extends HTMLElement>(fallback = 900) {
+  const ref = useRef<T>(null);
+  const [w, setW] = useState(fallback);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    setW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export const STATE_COLOR: Record<State, string> = {
@@ -145,10 +160,12 @@ export function RingView({ snap, onArea }: { snap: Snapshot; onArea: (areaId: st
         {front.map(sq)}
         {segs.map((s) => {
           const mid = (s.a0 + s.a1) / 2 + spin;
-          const p = pos(mid, 1.18);
+          const p0 = pos(mid, 1.12);
           const ap = s.tasks.length ? Math.round((s.tasks.filter((t) => stateOf(t) === "완료").length / s.tasks.length) * 100) : 0;
           const label = `${s.area.name} ${ap}%`;
           const w = [...label].reduce((n, ch) => n + (/[\u3131-\uD79D]/.test(ch) ? 11.5 : 6.6), 0) + 18;
+          // 이름표가 그림 밖으로 나가 잘리지 않게 안쪽으로 붙여요.
+          const p = { ...p0, x: Math.min(W - w / 2 - 4, Math.max(w / 2 + 4, p0.x)), y: Math.min(H - 12, Math.max(104, p0.y)) };
           return (
             <g
               key={s.area.id}
@@ -211,7 +228,8 @@ export function NodeView({ snap, areaId, setArea, onOpen }: { snap: Snapshot; ar
   const areas = snap.areas.filter((a) => snap.folders.some((f) => !f.habits && areaOfFolder(snap.folders, f.id) === a.id));
   const area: Area | undefined = areas.find((a) => a.id === areaId) ?? areas[0];
   const [peek, setPeek] = useState<string | null>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
+  const [boxRef, boxW] = useWidth<HTMLDivElement>();
+  const narrow = boxW < 640; // 폰: 위에서 아래로 내려가는 나무, 옆으로 밀리지 않아요
   useEffect(() => setPeek(null), [area?.id]);
 
   if (!area) return <div className="card empty">폴더가 있는 분야가 아직 없어요.</div>;
@@ -223,8 +241,10 @@ export function NodeView({ snap, areaId, setArea, onOpen }: { snap: Snapshot; ar
       .filter((f) => !f.habits && (depth === 1 ? !f.parentId && areaOfFolder(snap.folders, f.id) === area.id : f.parentId === pid))
       .sort((a, b) => (a.end ?? "9999").localeCompare(b.end ?? "9999") || a.name.localeCompare(b.name, "ko"));
   let row = 0;
+  const pre: string[] = []; // 위에서 아래로 읽는 순서 (폰 배치용)
   const place = (f: Folder | null, depth: number, parent: string | null, seen: Set<string>): number => {
     const id = f?.id ?? `area:${area.id}`;
+    if (f) pre.push(f.id);
     const children = depth >= 4 || (f && seen.has(f.id)) ? [] : kids(f?.id ?? null, depth + 1);
     const next = new Set(seen);
     if (f) next.add(f.id);
@@ -235,11 +255,21 @@ export function NodeView({ snap, areaId, setArea, onOpen }: { snap: Snapshot; ar
   };
   place(null, 0, null, new Set());
 
-  const COL = 210, ROW = 108, CW = 172, CH = 86, PAD = 16;
   const maxDepth = Math.max(...nodes.map((n) => n.depth));
-  const width = PAD * 2 + maxDepth * COL + CW;
-  const height = Math.max(PAD * 2 + row * ROW - (ROW - CH), 160);
-  const at = (n: Node) => ({ x: PAD + n.depth * COL, y: PAD + n.y * ROW });
+  const PAD = narrow ? 12 : 16, CH = narrow ? 80 : 86;
+  // 넓을 때: 왼쪽 → 오른쪽. 좁을 때: 분야를 맨 위에 두고, 폴더를 한 줄씩 들여 써서 아래로.
+  const rowOf = new Map(pre.map((id, i) => [id, i]));
+  const IND = 28, LEFT = 50; // 폰: 분야 원에서 내려오는 줄 오른쪽에 카드를 둬요
+  const CW = narrow ? Math.max(170, boxW - 8 - PAD * 2 - LEFT - (maxDepth - 1) * IND) : 172;
+  const COL = 210, ROW = narrow ? 94 : 108;
+  const width = narrow ? boxW - 8 : PAD * 2 + maxDepth * COL + CW;
+  const height = narrow ? PAD * 2 + 64 + 18 + (rowOf.size) * ROW : Math.max(PAD * 2 + row * ROW - (ROW - CH), 160);
+  const at = (n: Node) =>
+    narrow
+      ? n.folder
+        ? { x: PAD + LEFT + (n.depth - 1) * IND, y: PAD + 64 + 18 + (rowOf.get(n.id) ?? 0) * ROW }
+        : { x: PAD, y: PAD - (CH / 2 - 32) }
+      : { x: PAD + n.depth * COL, y: PAD + n.y * ROW };
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const peekNode = peek ? byId.get(peek) : null;
 
@@ -261,9 +291,24 @@ export function NodeView({ snap, areaId, setArea, onOpen }: { snap: Snapshot; ar
                 const p = at(byId.get(n.parent!)!);
                 const c = at(n);
                 const isHub = byId.get(n.parent!)!.folder === null;
-                const x1 = p.x + (isHub ? 64 : CW), y1 = p.y + CH / 2, x2 = c.x, y2 = c.y + CH / 2;
-                const mx = (x1 + x2) / 2;
-                const d = `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
+                let x1: number, y1: number, x2: number, y2: number, d: string;
+                if (narrow) {
+                  // 부모 왼쪽 아래에서 내려와 자식 왼쪽으로 휘어 들어가요.
+                  x1 = isHub ? p.x + 32 : p.x + 14;
+                  y1 = isHub ? p.y + CH / 2 + 32 : p.y + CH;
+                  x2 = c.x;
+                  y2 = c.y + CH / 2;
+                  const lx = Math.min(x1, x2 - 8);
+                  d = `M${x1} ${y1} L${x1} ${y2 - 14} Q${x1} ${y2} ${Math.max(lx + 14, x1 + 0.1)} ${y2} L${x2} ${y2}`;
+                  if (x2 - x1 < 14) d = `M${x1} ${y1} L${x1} ${y2 - 8} Q${x1} ${y2} ${x2} ${y2}`;
+                } else {
+                  x1 = p.x + (isHub ? 64 : CW);
+                  y1 = p.y + CH / 2;
+                  x2 = c.x;
+                  y2 = c.y + CH / 2;
+                  const mx = (x1 + x2) / 2;
+                  d = `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
+                }
                 return (
                   <g key={n.id} style={{ "--d": `${n.depth * 120}ms` } as CSSProperties}>
                     <path className="link-base" d={d} />
@@ -278,7 +323,7 @@ export function NodeView({ snap, areaId, setArea, onOpen }: { snap: Snapshot; ar
             const { x, y } = at(n);
             if (!n.folder) {
               return (
-                <div key={n.id} className="hub" style={{ left: x, top: y + CH / 2 - 32 }}>
+                <div key={n.id} className="hub" style={{ left: x, top: narrow ? PAD : y + CH / 2 - 32 }}>
                   <span>{area.name}</span>
                 </div>
               );
@@ -315,9 +360,11 @@ export function NodeView({ snap, areaId, setArea, onOpen }: { snap: Snapshot; ar
               </button>
             );
           })}
-          {peekNode?.folder && <Peek snap={snap} folder={peekNode.folder} p={progress.get(peekNode.folder.id)} style={{ left: at(peekNode).x + CW + 10, top: at(peekNode).y - 4 }} onOpen={() => onOpen(peekNode.folder!.id)} wide={at(peekNode).x + CW + 230 > width} />}
+          {peekNode?.folder && !narrow && <Peek snap={snap} folder={peekNode.folder} p={progress.get(peekNode.folder.id)} style={{ left: at(peekNode).x + CW + 10, top: at(peekNode).y - 4 }} onOpen={() => onOpen(peekNode.folder!.id)} wide={at(peekNode).x + CW + 230 > width} />}
         </div>
       </div>
+      {/* 폰에선 작은 창을 화면 아래에 띄워요 (카드 위를 가리거나 잘리지 않게). */}
+      {peekNode?.folder && narrow && <Peek snap={snap} folder={peekNode.folder} p={progress.get(peekNode.folder.id)} style={{}} docked onOpen={() => onOpen(peekNode.folder!.id)} wide={false} />}
       <p className="hint">카드를 누르면 작은 창이 떠요. 열기를 누르면 폴더 안으로 들어가요.</p>
     </div>
   );
@@ -333,11 +380,11 @@ function Pie({ v, late }: { v: number; late: boolean }) {
   );
 }
 
-function Peek({ snap, folder, p, style, onOpen, wide }: { snap: Snapshot; folder: Folder; p?: Prog; style: CSSProperties; onOpen: () => void; wide: boolean }) {
+function Peek({ snap, folder, p, style, onOpen, wide, docked }: { snap: Snapshot; folder: Folder; p?: Prog; style: CSSProperties; onOpen: () => void; wide: boolean; docked?: boolean }) {
   const next = p?.nextUp ? snap.tasks.find((t) => t.id === p.nextUp) : null;
-  const pos: CSSProperties = wide ? { left: (style.left as number) - 172 - 10 - 230, top: style.top } : style;
+  const pos: CSSProperties = docked ? {} : wide ? { left: (style.left as number) - 172 - 10 - 230, top: style.top } : style;
   return (
-    <div className="peek" style={pos} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${folder.name} 요약`}>
+    <div className={`peek${docked ? " docked" : ""}`} style={pos} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${folder.name} 요약`}>
       <div className="peek-name">{folder.name}</div>
       <dl>
         <dt>진행률</dt>
@@ -371,15 +418,17 @@ export function TimelineView({ snap, onOpen }: { snap: Snapshot; onOpen: (folder
   const dated = snap.folders.filter((f) => !f.habits && (f.start || f.end)).sort((a, b) => (a.end ?? a.start ?? "").localeCompare(b.end ?? b.start ?? ""));
   const undated = snap.folders.filter((f) => !f.habits && !f.start && !f.end && !f.parentId && (progress.get(f.id)?.total ?? 0) > 0);
   const scroller = useRef<HTMLDivElement>(null);
+  const [boxRef, boxW] = useWidth<HTMLDivElement>();
 
   const today = snap.today;
   const first = [today, ...dated.map((f) => f.start ?? f.end!)].sort()[0];
   const last = [today, ...dated.map((f) => f.end ?? f.start!)].sort().reverse()[0];
   const from = addDays(first, -7);
   const to = addDays(last, 14);
-  const DAY = 12;
-  const days = dayNumber(to) - dayNumber(from);
-  const width = Math.max(600, days * DAY);
+  const days = Math.max(1, dayNumber(to) - dayNumber(from));
+  // 되도록 한 화면에 다 들어오게 맞추고, 너무 빽빽해지면(하루 4px 아래) 옆으로 밀어 봐요.
+  const DAY = Math.min(14, Math.max(4, (boxW - 32) / days));
+  const width = Math.max(boxW - 32, days * DAY);
   const xOf = (d: string) => (dayNumber(d) - dayNumber(from)) * DAY;
   const months: { x: number; label: string }[] = [];
   for (let d = from.slice(0, 8) + "01"; d <= to; ) {
@@ -396,7 +445,7 @@ export function TimelineView({ snap, onOpen }: { snap: Snapshot; onOpen: (folder
   const areaName = (f: Folder) => snap.areas.find((a) => a.id === areaOfFolder(snap.folders, f.id))?.name ?? "";
 
   return (
-    <div className="timeline">
+    <div className="timeline" ref={boxRef}>
       <div className="tl-scroll" ref={scroller}>
         <div className="tl-inner" style={{ width }}>
           <div className="tl-axis">
@@ -422,17 +471,24 @@ export function TimelineView({ snap, onOpen }: { snap: Snapshot; onOpen: (folder
               const s = f.start ?? addDays(f.end!, -7);
               const e = f.end ?? addDays(f.start!, 14);
               const x = xOf(s);
-              const w = Math.max(xOf(e) - x, 54);
+              const w = Math.max(xOf(e) - x, 16);
               const pv = p?.pct ?? 0;
               return (
-                <button key={f.id} className={`tl-bar${p?.late ? " late" : ""}${pv === 1 ? " done" : ""}`} style={{ left: x, width: w, animationDelay: `${i * 70}ms` }} onClick={() => onOpen(f.id)}>
-                  <i style={{ width: `${pv * 100}%` }} />
-                  <span className="tl-name">
-                    {f.parentId ? "└ " : ""}
-                    {f.name}
+                <button key={f.id} className={`tl-row${p?.late ? " late" : ""}${pv === 1 ? " done" : ""}`} onClick={() => onOpen(f.id)} style={{ animationDelay: `${i * 60}ms` }}>
+                  {/* 이름은 화면 왼쪽에 붙어 따라와서 옆으로 밀어도 잘리지 않아요. */}
+                  <span className="tl-label">
+                    <span className="tl-name">
+                      {f.parentId ? "└ " : ""}
+                      {f.name}
+                    </span>
+                    <span className="tl-meta">
+                      {areaName(f)} · <b className="digit">{Math.round(pv * 100)}</b>%{f.end ? ` · ${fmtDay(f.end)}` : ""}
+                    </span>
                   </span>
-                  <span className="tl-meta">
-                    {areaName(f)} · <b className="digit">{Math.round(pv * 100)}</b>%{f.end ? ` · ${fmtDay(f.end)}` : ""}
+                  <span className="tl-track">
+                    <span className="tl-bar" style={{ left: x, width: w }}>
+                      <i style={{ width: `${pv * 100}%` }} />
+                    </span>
                   </span>
                 </button>
               );

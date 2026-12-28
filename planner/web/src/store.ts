@@ -251,6 +251,16 @@ export function useStore() {
     }
   }, [setSnap, fail]);
 
+  /** AI 구슬에 묻기. 답 글이나 오류 글을 돌려줘요 (화면 오류 알림은 안 띄워요). */
+  const askAi = useCallback(async (mode: "today" | "week" | "split" | "free", question = ""): Promise<{ ok: true; answer: string } | { ok: false; error: string }> => {
+    try {
+      const { answer } = await call<{ answer: string }>("POST", "/api/ai/ask", { mode, question });
+      return { ok: true, answer };
+    } catch (e: any) {
+      return { ok: false, error: e?.message ?? "AI가 답을 못 했어요." };
+    }
+  }, []);
+
   /** 백업이나 노션에서 옮긴 파일 넣기. 이미 데이터가 있으면 409 로 와요. */
   const importData = useCallback(async (data: unknown, replace: boolean): Promise<{ ok: true; counts: Record<string, number> } | { ok: false; conflict: boolean; error: string }> => {
     try {
@@ -262,7 +272,7 @@ export function useStore() {
     }
   }, [load]);
 
-  return { snap, loading, error, setError, reload: load, patchTask, addTask, toggleHabit, saveReview, classify, commit, memoDone, savePeriod, saveFolder, importData, addFocus, outbox: outbox.length, flush };
+  return { snap, loading, error, setError, reload: load, patchTask, addTask, toggleHabit, saveReview, classify, commit, memoDone, savePeriod, saveFolder, importData, addFocus, askAi, outbox: outbox.length, flush };
 }
 
 export type Store = ReturnType<typeof useStore>;

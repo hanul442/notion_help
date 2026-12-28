@@ -4,7 +4,7 @@ import { CAPTURE_MEMO_TYPE, HABIT_FOLDERS } from "./schema";
 import { localDay } from "../shared/dates";
 import { ENERGIES, HABIT_KEYS, HABIT_LABEL, STATES, SIZE_ORDER, type DayReview, type Folder, type Memo, type PeriodReview, type Size, type State, type Task } from "../shared/types";
 import { dayStmt, ensureDay, folderStmt, getTask, toFocus, insertTask, loadSnapshot, newId, periodStmt, taskStmt, toDay, toFolder, toMemo, toPeriod, toTask, updateRow } from "./db";
-import { classify } from "./ai";
+import { ASK_MODES, ask, classify, planContext, type AskMode } from "./ai";
 import { ensureSchema } from "./sql";
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -116,6 +116,21 @@ async function createTask(env: Env, body: Record<string, unknown>) {
   if (isSize(body.size)) t.size = body.size;
   await insertTask(env.DB, t);
   return json({ task: t }, 201);
+}
+
+/** AI 구슬: 플래너를 읽고 짧게 답해요. 아무것도 바꾸지 않아요. */
+async function askAi(env: Env, body: Record<string, unknown>) {
+  const mode = (ASK_MODES as readonly unknown[]).includes(body.mode) ? (body.mode as AskMode) : "free";
+  const question = typeof body.question === "string" ? body.question.trim().slice(0, 500) : "";
+  if ((mode === "free" || mode === "split") && !question) return fail(400, mode === "split" ? "쪼갤 할 일을 적어 주세요." : "물어볼 내용을 적어 주세요.");
+  if (!env.AI) return fail(503, "AI가 아직 연결되지 않았어요.");
+  try {
+    const answer = await ask(env, mode, question, planContext(await loadSnapshot(env.DB)));
+    if (!answer) return fail(502, "AI가 답을 못 했어요. 잠시 뒤 다시 물어봐 주세요.");
+    return json({ answer });
+  } catch {
+    return fail(502, "AI가 지금 바빠요(무료 한도를 넘었거나 오래 걸렸어요). 잠시 뒤 다시 물어봐 주세요.");
+  }
 }
 
 /** 25분 집중 타이머가 끝나거나 멈추면 한 줄 남겨요. */
@@ -499,6 +514,7 @@ export async function handleApi(req: Request, env: Env, _ctx: ExecutionContext):
       if (method === "PATCH" && (k = m(`/api/tasks/${ID}`))) return await patchTask(env, k[1], body);
       if (method === "POST" && path === "/api/tasks") return await createTask(env, body);
       if (method === "POST" && path === "/api/focus") return await addFocus(env, body);
+      if (method === "POST" && path === "/api/ai/ask") return await askAi(env, body);
       if (method === "POST" && path === "/api/capture/classify") return await classifyCapture(env, body);
       if (method === "POST" && path === "/api/capture/commit") return await commitCapture(env, body);
       if (method === "PATCH" && (k = m(`/api/memos/${ID}`))) return await patchMemo(env, k[1], body);

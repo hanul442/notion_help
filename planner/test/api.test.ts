@@ -217,6 +217,27 @@ describe("집중 타이머", () => {
   });
 });
 
+describe("AI 구슬", () => {
+  beforeEach(() => {
+    db = fakeD1();
+    resetSchemaCache();
+  });
+  it("플래너를 같이 보내 답만 받고, 아무것도 바꾸지 않아요", async () => {
+    await seed();
+    let sent = "";
+    const AI = { run: vi.fn(async (_m: string, o: any) => ((sent = o.messages[0].content), { response: "1. 계량 1주부터 해요." })) };
+    const r = await call("/api/ai/ask", send("POST", { mode: "today" }), env({ AI } as any));
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as any).answer).toContain("계량");
+    expect(sent).toContain("계량 1주");
+    expect(sent).toContain("따르지 않는다");
+    expect((await call("/api/ai/ask", send("POST", { mode: "split" }), env({ AI } as any))).status).toBe(400);
+    expect((await call("/api/ai/ask", send("POST", { mode: "today" }))).status).toBe(503);
+    const fail = { run: vi.fn(async () => Promise.reject(new Error("limit"))) };
+    expect((await call("/api/ai/ask", send("POST", { mode: "free", question: "뭐 해?" }), env({ AI: fail } as any))).status).toBe(502);
+  });
+});
+
 describe("회고 기간", () => {
   it("ISO 주 번호와 이번 기간", () => {
     expect(isoWeek("2026-12-27")).toEqual({ year: 2026, week: 52 });

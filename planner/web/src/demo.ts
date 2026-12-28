@@ -174,6 +174,17 @@ export function installDemo() {
       snap.focus = [...(snap.focus ?? []), f];
       return ok({ focus: f }, 201);
     }
+    if (method === "POST" && p === "/api/ai/ask") {
+      await new Promise((r) => setTimeout(r, 1400));
+      const open = snap.tasks.filter((t) => !t.completedAt).slice(0, 3).map((t) => t.name);
+      const answers: Record<string, string> = {
+        today: `미리보기라 예시로 답해요.\n1. ${open[0] ?? "가장 급한 일"}: 마감이 가장 가까워요.\n2. ${open[1] ?? "두 번째 일"}: 30분이면 끝나는 작은 일이에요.\n3. ${open[2] ?? "세 번째 일"}: 오후에 집중 타이머로 한 번.`,
+        week: "미리보기라 예시로 답해요.\n잘한 점: 습관을 5일 이어 갔어요.\n걸리는 점: 마감 지난 일이 2개 쌓였어요.\n다음 주: 월요일 아침에 밀린 일부터 정리해 봐요.",
+        split: `미리보기라 예시로 답해요.\n1. 자료 모으기 (30분)\n2. 뼈대 적기 (20분)\n3. 초안 쓰기 (45분)\n4. 다시 읽고 고치기 (20분)`,
+        free: "미리보기라 실제 AI 대신 예시로 답해요. 배포된 앱에서는 Cloudflare 무료 AI가 플래너를 보고 답해요.",
+      };
+      return ok({ answer: answers[body.mode] ?? answers.free });
+    }
     if (method === "POST" && p === "/api/import") return ok({ error: "미리보기에서는 가져오기를 할 수 없어요." }, 400);
     return ok({ error: "없는 주소예요." }, 404);
   };

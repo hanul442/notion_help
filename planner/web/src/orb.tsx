@@ -1,4 +1,6 @@
-// 홈 가운데 큰 원: 평소엔 오늘 진행률만큼 물이 차오르고, 누르면 25분 집중 타이머가 돼요.
+// 홈 가운데 큰 원. 모양은 둘 중에 골라요(바꿀 수 있어요).
+//  · 물: 오늘 진행률만큼 물이 차오르고, 누르면 25분 집중 타이머.
+//  · 구슬: 색이 번지는 그라데이션 구슬. 둘레 선이 진행률, 누르면 AI에게 묻기.
 // 타이머는 폰에 저장해 두어서 앱을 닫았다 열어도 이어져요. 끝나면 고른 할 일에 집중 기록을 남겨요.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isOpen } from "../../shared/analytics";
@@ -9,6 +11,8 @@ import { CountUp, Icon, Sheet } from "./ui";
 
 export const FOCUS_MIN = 25;
 const KEY = "hangeoreum:focus";
+const LOOK = "hangeoreum:orb-look";
+type Look = "water" | "aura";
 
 interface Running {
   taskId: string | null;
@@ -64,6 +68,26 @@ function Water({ level, tone = "sage" }: { level: number; tone?: "sage" | "deep"
   );
 }
 
+/** 색이 번지는 구슬 (레퍼런스: 흐린 그라데이션 구). 생각하는 동안엔 더 빨리 돌아요. */
+export function Aura({ level, thinking = false, small = false }: { level: number; thinking?: boolean; small?: boolean }) {
+  const r = 95, c = 2 * Math.PI * r;
+  return (
+    <span className={`aura-wrap${thinking ? " thinking" : ""}${small ? " small" : ""}`} aria-hidden="true">
+      <span className="aura-halo" />
+      <span className="aura">
+        <span className="aura-swirl" />
+        <span className="aura-shine" />
+      </span>
+      {!small && (
+        <svg className="aura-arc" viewBox="0 0 200 200">
+          <circle cx="100" cy="100" r={r} className="aura-arc-bg" />
+          <circle cx="100" cy="100" r={r} className="aura-arc-fg" strokeDasharray={`${c * Math.max(0, Math.min(1, level))} ${c}`} transform="rotate(-90 100 100)" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
 const mmss = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -79,6 +103,12 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
   });
   const [now, setNow] = useState(() => Date.now());
   const [picking, setPicking] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [look, setLookState] = useState<Look>(() => (ls.get(LOOK) === "aura" ? "aura" : "water"));
+  const setLook = (l: Look) => {
+    setLookState(l);
+    ls.set(LOOK, l);
+  };
   const [finished, setFinished] = useState<string | null>(null);
   const saving = useRef(false);
 
@@ -133,12 +163,27 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
   const focusToday = (snap.focus ?? []).filter((f) => f.date === snap.today).reduce((s, f) => s + f.minutes, 0);
 
   return (
-    <section className={`orb-wrap${run ? " running" : ""}`} aria-label={run ? "집중 타이머" : "오늘 진행률"}>
-      <button className="pill ink orb-cta" onClick={() => (run ? undefined : setPicking(true))} disabled={!!run} aria-hidden={!!run}>
-        <Icon name="timer" size={15} /> {run ? (run.pausedAt ? "잠깐 멈춤" : "집중하는 중") : `${FOCUS_MIN}분 집중`}
-      </button>
-      <button className="orb" onClick={() => (run ? pause() : setPicking(true))} aria-label={run ? (run.pausedAt ? "다시 시작" : "잠깐 멈추기") : `오늘 ${Math.round(pct * 100)}%, 눌러서 집중 시작`}>
-        <Water level={run ? Math.min(1, elapsed / total) : pct} tone={run ? "deep" : "sage"} />
+    <section className={`orb-wrap${run ? " running" : ""} look-${look}`} aria-label={run ? "집중 타이머" : "오늘 진행률"}>
+      {run ? (
+        <span className="pill ink orb-cta">
+          <Icon name="timer" size={15} /> {run.pausedAt ? "잠깐 멈춤" : "집중하는 중"}
+        </span>
+      ) : (
+        <div className="pills small orb-look" role="radiogroup" aria-label="원 모양">
+          <button role="radio" aria-checked={look === "water"} className={look === "water" ? "on" : ""} onClick={() => setLook("water")}>
+            물
+          </button>
+          <button role="radio" aria-checked={look === "aura"} className={look === "aura" ? "on" : ""} onClick={() => setLook("aura")}>
+            구슬
+          </button>
+        </div>
+      )}
+      <button
+        className="orb"
+        onClick={() => (run ? pause() : look === "aura" ? setAsking(true) : setPicking(true))}
+        aria-label={run ? (run.pausedAt ? "다시 시작" : "잠깐 멈추기") : look === "aura" ? `오늘 ${Math.round(pct * 100)}%, 눌러서 AI에게 묻기` : `오늘 ${Math.round(pct * 100)}%, 눌러서 집중 시작`}
+      >
+        {look === "aura" ? <Aura level={run ? Math.min(1, elapsed / total) : pct} /> : <Water level={run ? Math.min(1, elapsed / total) : pct} tone={run ? "deep" : "sage"} />}
         <span className="orb-text">
           {run ? (
             <>
@@ -153,7 +198,7 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
                 <CountUp value={Math.round(pct * 100)} ms={1100} />
                 <small>%</small>
               </span>
-              <span className="orb-sub">{planned > 0 ? `${done} / ${planned} 끝냄` : "지금 할 것을 정해 보세요"}</span>
+              <span className="orb-sub">{planned > 0 ? `${done} / ${planned} 끝냄` : "지금 할 것을 정해 보세요"}{look === "aura" ? " · 눌러서 AI" : ""}</span>
             </>
           )}
         </span>
@@ -172,12 +217,19 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
             </button>
           </>
         ) : (
-          <span className="orb-foot">
-            {finished ?? (focusToday > 0 ? `오늘 집중 ${focusToday}분` : "원을 누르면 25분 집중 타이머가 돼요")}
-          </span>
+          <>
+            <button className="pill" onClick={() => setPicking(true)}>
+              <Icon name="timer" size={15} /> {FOCUS_MIN}분 집중
+            </button>
+            <button className="pill ink" onClick={() => setAsking(true)}>
+              <span className="aura-dot" aria-hidden="true" /> AI에게 묻기
+            </button>
+          </>
         )}
       </div>
+      {!run && <span className="orb-foot">{finished ?? (focusToday > 0 ? `오늘 집중 ${focusToday}분` : look === "aura" ? "구슬을 누르면 AI가 플래너를 보고 답해요" : "원을 누르면 25분 집중 타이머가 돼요")}</span>}
       {picking && <FocusPicker snap={snap} onPick={start} onClose={() => setPicking(false)} />}
+      {asking && <AskSheet store={store} onClose={() => setAsking(false)} />}
     </section>
   );
 }
@@ -208,3 +260,53 @@ function FocusPicker({ snap, onPick, onClose }: { snap: Snapshot; onPick: (id: s
 }
 
 export const motionOK = () => !reduced();
+
+const QUICK: { mode: "today" | "week" | "split"; label: string }[] = [
+  { mode: "today", label: "오늘 뭐부터 할까?" },
+  { mode: "week", label: "이번 주 돌아보기" },
+  { mode: "split", label: "큰 할 일 쪼개기" },
+];
+
+/** AI에게 묻기: 빠른 질문 셋 또는 직접 적기. 답은 읽기만 하고 아무것도 바꾸지 않아요. */
+function AskSheet({ store, onClose }: { store: Store; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const [mode, setMode] = useState<"today" | "week" | "split" | "free">("free");
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<{ text: string; error: boolean } | null>(null);
+  const go = async (m: typeof mode, question = q) => {
+    if (busy) return;
+    if ((m === "split" || m === "free") && !question.trim()) {
+      setMode(m);
+      setAnswer({ text: m === "split" ? "쪼갤 할 일을 아래에 적고 보내 주세요." : "물어볼 내용을 적어 주세요.", error: false });
+      return;
+    }
+    setMode(m);
+    setBusy(true);
+    setAnswer(null);
+    const r = await store.askAi(m, question.trim());
+    setBusy(false);
+    setAnswer(r.ok ? { text: r.answer, error: false } : { text: r.error, error: true });
+  };
+  return (
+    <Sheet title="AI에게 묻기" onClose={onClose}>
+      <div className="ask-head">
+        <Aura level={0} thinking={busy} small />
+        <p className="muted">{busy ? "플래너를 읽고 생각하는 중이에요…" : "할 일·습관·지난 7일을 보고 짧게 답해요. 아무것도 바꾸지 않아요."}</p>
+      </div>
+      <div className="chips" style={{ marginBottom: 12 }}>
+        {QUICK.map((x) => (
+          <button key={x.mode} className={`chip${mode === x.mode ? " on" : ""}`} disabled={busy} onClick={() => go(x.mode)}>
+            {x.label}
+          </button>
+        ))}
+      </div>
+      <div className="ask-input">
+        <input type="text" value={q} maxLength={500} placeholder={mode === "split" ? "예: 포트폴리오 사이트 만들기" : "직접 물어보기"} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go(mode === "split" ? "split" : "free")} aria-label="AI에게 물어볼 내용" />
+        <button className="round" aria-label="보내기" disabled={busy} onClick={() => go(mode === "split" ? "split" : "free")}>
+          <Icon name="out" size={16} />
+        </button>
+      </div>
+      {answer && <div className={`ask-answer${answer.error ? " bad" : ""}`}>{answer.text}</div>}
+    </Sheet>
+  );
+}
