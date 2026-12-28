@@ -69,20 +69,13 @@ function Water({ level, tone = "sage" }: { level: number; tone?: "sage" | "deep"
 }
 
 /** 색이 번지는 구슬 (레퍼런스: 흐린 그라데이션 포스터 구).
- *  테두리 선 없이 가장자리가 바탕으로 번지고, 안쪽엔 맑은 색 두세 개가 휘어진 띠로 나뉘어요.
- *  색은 시간대마다 달라요: 아침(5~12시) 하늘색, 낮(12~18시) 노랑·초록, 저녁·밤 주황·보라. 생각하는 동안엔 더 빨리 돌아요. */
-export type AuraTone = "ice" | "lime" | "dusk";
-export const auraTone = (h = new Date().getHours()): AuraTone => (h >= 5 && h < 12 ? "ice" : h >= 12 && h < 18 ? "lime" : "dusk");
-export function Aura({ thinking = false, small = false, tone }: { thinking?: boolean; small?: boolean; tone?: AuraTone }) {
-  const t = tone ?? auraTone();
+ *  레퍼런스 사진에서 뽑은 색: 왼쪽 아래 짙은 파랑·보라 → 오른쪽 위 옅은 라벤더.
+ *  가장자리는 선 없이 흐리게 번지고, 왼쪽 아래엔 분홍빛, 오른쪽 위엔 옅은 초록빛이 살짝 번져요. */
+export function Aura({ thinking = false, small = false }: { thinking?: boolean; small?: boolean }) {
   return (
-    <span className={`aura-wrap tone-${t}${thinking ? " thinking" : ""}${small ? " small" : ""}`} aria-hidden="true">
+    <span className={`aura-wrap${thinking ? " thinking" : ""}${small ? " small" : ""}`} aria-hidden="true">
       <span className="aura-halo" />
-      <span className="aura-rim" />
-      <span className="aura">
-        <span className="aura-fold" />
-        <span className="aura-shine" />
-      </span>
+      <span className="aura" />
     </span>
   );
 }
@@ -162,7 +155,7 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
   const focusToday = (snap.focus ?? []).filter((f) => f.date === snap.today).reduce((s, f) => s + f.minutes, 0);
 
   return (
-    <section className={`orb-wrap${run ? " running" : ""} look-${look}${look === "aura" ? ` tone-${auraTone()}` : ""}`} aria-label={run ? "집중 타이머" : "오늘 진행률"}>
+    <section className={`orb-wrap${run ? " running" : ""} look-${look}`} aria-label={run ? "집중 타이머" : "오늘 진행률"}>
       {run ? (
         <span className="pill ink orb-cta">
           <Icon name="timer" size={15} /> {run.pausedAt ? "잠깐 멈춤" : "집중하는 중"}
