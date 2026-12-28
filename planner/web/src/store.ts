@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CaptureItem, Energy, Folder, HabitKey, Memo, PeriodReview, Snapshot, Task } from "../../shared/types";
+import type { CaptureItem, Energy, Folder, FocusSession, HabitKey, Memo, PeriodReview, Snapshot, Task } from "../../shared/types";
 import { mergeResults, ruleClassify, splitLines } from "../../shared/classify";
 import { applyTaskPatch, type TaskPatch } from "../../shared/patch";
 import { localDay } from "../../shared/dates";
@@ -239,6 +239,18 @@ export function useStore() {
     }
   }, [setSnap, fail]);
 
+  /** 집중 타이머 기록. 실패하면 알려 주고 false. */
+  const addFocus = useCallback(async (taskId: string | null, minutes: number): Promise<boolean> => {
+    try {
+      const { focus } = await call<{ focus: FocusSession }>("POST", "/api/focus", { taskId, minutes });
+      setSnap((s) => ({ ...s, focus: [...(s.focus ?? []), focus] }));
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    }
+  }, [setSnap, fail]);
+
   /** 백업이나 노션에서 옮긴 파일 넣기. 이미 데이터가 있으면 409 로 와요. */
   const importData = useCallback(async (data: unknown, replace: boolean): Promise<{ ok: true; counts: Record<string, number> } | { ok: false; conflict: boolean; error: string }> => {
     try {
@@ -250,7 +262,7 @@ export function useStore() {
     }
   }, [load]);
 
-  return { snap, loading, error, setError, reload: load, patchTask, addTask, toggleHabit, saveReview, classify, commit, memoDone, savePeriod, saveFolder, importData, outbox: outbox.length, flush };
+  return { snap, loading, error, setError, reload: load, patchTask, addTask, toggleHabit, saveReview, classify, commit, memoDone, savePeriod, saveFolder, importData, addFocus, outbox: outbox.length, flush };
 }
 
 export type Store = ReturnType<typeof useStore>;

@@ -12,6 +12,9 @@ export const SCHEMA: string[] = [
   "CREATE TABLE IF NOT EXISTS periods ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT NOT NULL, keep TEXT NOT NULL DEFAULT '', problem TEXT NOT NULL DEFAULT '', try TEXT NOT NULL DEFAULT '', highlight TEXT NOT NULL DEFAULT '', score INTEGER, done INTEGER NOT NULL DEFAULT 0, tier TEXT NOT NULL DEFAULT '', UNIQUE (kind, start_date) )",
   "CREATE TABLE IF NOT EXISTS uploads ( id TEXT PRIMARY KEY, date TEXT NOT NULL, area_ids TEXT NOT NULL DEFAULT '[]' )",
   "CREATE TABLE IF NOT EXISTS history ( date TEXT PRIMARY KEY, data TEXT NOT NULL )",
+  // 25분 집중 타이머 기록 (2026-12-28)
+  "CREATE TABLE IF NOT EXISTS focus ( id TEXT PRIMARY KEY, task_id TEXT, date TEXT NOT NULL, minutes INTEGER NOT NULL )",
+  "CREATE INDEX IF NOT EXISTS focus_date ON focus (date)",
 ];
 
 let ready: Promise<void> | null = null;

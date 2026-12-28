@@ -196,6 +196,27 @@ describe("API (D1)", () => {
   });
 });
 
+describe("집중 타이머", () => {
+  beforeEach(() => {
+    db = fakeD1();
+    resetSchemaCache();
+  });
+  it("끝난 집중을 남기고, 묶음·백업에 실어요", async () => {
+    await seed();
+    const r = await call("/api/focus", send("POST", { taskId: TASK_ID, minutes: 25 }));
+    expect(r.status).toBe(201);
+    expect(((await r.json()) as any).focus).toMatchObject({ taskId: TASK_ID, date: today, minutes: 25 });
+    expect((await call("/api/focus", send("POST", { minutes: 0 }))).status).toBe(400);
+    expect((await call("/api/focus", send("POST", { taskId: "nope", minutes: 5 }))).status).toBe(400);
+    const s: any = await (await call("/api/snapshot")).json();
+    expect(s.focus).toHaveLength(1);
+    const ex: any = await (await call("/api/export")).json();
+    expect(ex.focus).toHaveLength(1);
+    expect((await call("/api/import", send("POST", { ...ex, replace: true }))).status).toBe(201);
+    expect(((await (await call("/api/snapshot")).json()) as any).focus).toHaveLength(1);
+  });
+});
+
 describe("회고 기간", () => {
   it("ISO 주 번호와 이번 기간", () => {
     expect(isoWeek("2026-12-27")).toEqual({ year: 2026, week: 52 });

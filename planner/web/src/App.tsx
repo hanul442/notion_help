@@ -33,13 +33,28 @@ const readHash = (): ScreenKey => {
   return SCREENS.some((s) => s.key === k) ? k : "home";
 };
 
+// 밝기: 기본은 시간 따라 자동(7시~19시 밝게, 그 밖은 어둡게). 버튼으로 자동 → 밝게 → 어둡게를 돌려요.
+type ThemeMode = "auto" | "light" | "dark";
+export const themeAt = (d: Date) => (d.getHours() >= 7 && d.getHours() < 19 ? "light" : "dark");
 function useTheme() {
-  const [theme, setTheme] = useState<string>(() => ls.get("hangeoreum:theme") ?? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
+  const [mode, setMode] = useState<ThemeMode>(() => {
+    const v = ls.get("hangeoreum:theme-mode");
+    return v === "light" || v === "dark" ? v : "auto";
+  });
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    if (mode !== "auto") return;
+    const t = setInterval(() => setClock(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, [mode]);
+  const theme = mode === "auto" ? themeAt(clock) : mode;
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    ls.set("hangeoreum:theme", theme);
-  }, [theme]);
-  return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))] as const;
+    ls.set("hangeoreum:theme-mode", mode);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#101312" : "#e6e5e1");
+  }, [theme, mode]);
+  const next = () => setMode((m) => (m === "auto" ? "light" : m === "light" ? "dark" : "auto"));
+  return [mode, theme, next] as const;
 }
 
 export function App() {
@@ -48,7 +63,7 @@ export function App() {
   const [task, setTask] = useState<Task | null>(null);
   const [capture, setCapture] = useState(false);
   const [more, setMore] = useState(false);
-  const [theme, toggleTheme] = useTheme();
+  const [mode, , nextTheme] = useTheme();
 
   useEffect(() => {
     const on = () => setScreen(readHash());
@@ -67,8 +82,10 @@ export function App() {
   return (
     <div className="app">
       <nav className="side" aria-label="화면">
-        <div className="brand">한 걸음</div>
-        <div className="brand-sub">Life planner</div>
+        <div className="brand">
+          <span className="brand-dot" aria-hidden="true" />
+          한 걸음
+        </div>
         {SCREENS.map((s) => (
           <button key={s.key} className={screen === s.key ? "on" : ""} aria-current={screen === s.key ? "page" : undefined} onClick={() => go(s.key)}>
             <Icon name={s.icon} size={18} /> {s.label}
@@ -90,8 +107,8 @@ export function App() {
             <button className="iconbtn" aria-label="새로 읽기" onClick={() => store.reload(true)} disabled={store.loading}>
               <Icon name="refresh" size={18} />
             </button>
-            <button className="iconbtn" aria-label={theme === "dark" ? "밝게" : "어둡게"} onClick={toggleTheme}>
-              <Icon name="sun" size={18} />
+            <button className="iconbtn" aria-label={mode === "auto" ? "밝기: 시간 따라 자동 (누르면 밝게)" : mode === "light" ? "밝기: 밝게 (누르면 어둡게)" : "밝기: 어둡게 (누르면 자동)"} title={mode === "auto" ? "시간 따라 자동" : mode === "light" ? "밝게" : "어둡게"} onClick={nextTheme}>
+              <Icon name={mode === "auto" ? "auto" : mode === "light" ? "sun" : "moon"} size={18} />
             </button>
           </div>
         </div>

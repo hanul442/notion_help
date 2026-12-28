@@ -1,11 +1,26 @@
 import { useState } from "react";
+import { NodeView, RingView, TimelineView } from "../views";
+import { store as ls } from "../storage";
 import { burnUp, computeProgress, isDone, isOpen, projectFolders, subtreeIds, tasksIn } from "../../../shared/analytics";
 import { Lines } from "../charts";
-import { CountUp, fmtDay, Icon, pct, TaskRow } from "../ui";
+import { CountUp, fmtDay, Icon, TaskRow } from "../ui";
 import type { ScreenProps } from "../App";
+
+type View = "ring" | "nodes" | "timeline";
+const VIEWS: { key: View; label: string; icon: string }[] = [
+  { key: "ring", label: "고리", icon: "ring" },
+  { key: "nodes", label: "연결", icon: "nodes" },
+  { key: "timeline", label: "타임라인", icon: "line" },
+];
 
 export function Projects({ snap, store, openTask }: ScreenProps) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [view, setViewState] = useState<View>(() => (ls.get("hangeoreum:pview") as View) || "ring");
+  const [areaId, setAreaId] = useState<string | null>(null);
+  const setView = (v: View) => {
+    setViewState(v);
+    ls.set("hangeoreum:pview", v);
+  };
   const folders = projectFolders(snap.folders, snap.tasks);
   const progress = new Map(computeProgress(snap.folders, snap.tasks, snap.today).map((p) => [p.folderId, p]));
   const areaName = (id: string | null) => snap.areas.find((a) => a.id === id)?.name ?? "";
@@ -28,16 +43,16 @@ export function Projects({ snap, store, openTask }: ScreenProps) {
     const scheduled = open.filter((t) => t.deadline);
     return (
       <>
-        <button className="btn small ghost" onClick={() => setOpenId(null)} style={{ marginBottom: 10 }}>
+        <button className="pill" onClick={() => setOpenId(null)} style={{ marginBottom: 12 }}>
           <Icon name="back" size={16} /> 프로젝트
         </button>
         <div className="grid two">
           <div className="card">
             <div className="muted" style={{ fontSize: 12 }}>{areaName(f.areaId)}</div>
-            <h2 style={{ fontFamily: "var(--serif)", fontSize: 22, fontWeight: 500 }}>{f.name}</h2>
+            <h2 className="title-lg">{f.name}</h2>
             {f.goal && <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{f.goal}</div>}
-            <div className="folder" style={{ cursor: "default", marginTop: 0 }}>
-              <span className="pct">
+            <div className="bignum">
+              <span className="digit pct">
                 {p.pct === null ? "–" : <CountUp value={Math.round(p.pct * 100)} />}
                 <small>%</small>
               </span>
@@ -108,32 +123,28 @@ export function Projects({ snap, store, openTask }: ScreenProps) {
   }
 
   return (
-    <div className="grid cards">
-      {sorted.length === 0 && <div className="empty">할 일이 있는 프로젝트 폴더가 아직 없어요.</div>}
-      {sorted.map((fo) => {
-        const p = progress.get(fo.id)!;
-        const next = snap.tasks.find((t) => t.id === p.nextUp);
-        return (
-          <button key={fo.id} className="card folder" onClick={() => setOpenId(fo.id)}>
-            <div className="muted" style={{ fontSize: 12 }}>{areaName(fo.areaId) || "분야 없음"}</div>
-            <div style={{ fontWeight: 600, marginBottom: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fo.name}</div>
-            <span className="pct">
-              {p.pct === null ? "–" : <CountUp value={Math.round(p.pct * 100)} />}
-              <small>%</small>
-            </span>
-            <div className="bar" style={{ margin: "10px 0 8px" }}>
-              <i style={{ width: `${(p.pct ?? 0) * 100}%` }} />
-              {p.planned !== null && <b style={{ left: `${p.planned * 100}%` }} />}
-            </div>
-            <div style={{ fontSize: 12 }}>
-              {p.late ? <span className="bad">마감 지난 일 있음</span> : p.behind && p.planned !== null ? <span className="warn">계획보다 {Math.round((p.planned - (p.pct ?? 0)) * 100)}% 늦음</span> : <span className="muted">{p.done}/{p.total} 끝냄</span>}
-            </div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {next ? `다음: ${next.name}` : p.pct === 1 ? "다 끝났어요" : ""}
-            </div>
+    <div className="projects">
+      <div className="pills big" role="tablist" aria-label="보기">
+        {VIEWS.map((v) => (
+          <button key={v.key} role="tab" aria-selected={view === v.key} className={view === v.key ? "on" : ""} onClick={() => setView(v.key)}>
+            <Icon name={v.icon} size={16} /> {v.label}
           </button>
-        );
-      })}
+        ))}
+      </div>
+      <div className="view" key={view}>
+        {view === "ring" && (
+          <RingView
+            snap={snap}
+            onArea={(id) => {
+              setAreaId(id);
+              setView("nodes");
+            }}
+          />
+        )}
+        {view === "nodes" && <NodeView snap={snap} areaId={areaId} setArea={setAreaId} onOpen={setOpenId} />}
+        {view === "timeline" && <TimelineView snap={snap} onOpen={setOpenId} />}
+      </div>
+      {sorted.length === 0 && <div className="empty">할 일이 있는 프로젝트 폴더가 아직 없어요.</div>}
     </div>
   );
 }

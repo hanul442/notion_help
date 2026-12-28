@@ -21,6 +21,10 @@ export function makeDemo(): Snapshot {
     ["복학 준비", 0, -25, 65],
   ];
   const folders: Folder[] = fdef.map(([name, a, s, e], i) => ({ id: `f${i}`, name, goal: "", areaId: `a${a}`, parentId: null, start: s === null ? null : addDays(today, s), end: e === null ? null : addDays(today, e), habits: false }));
+  // 노드 연결 화면용 하위 폴더
+  folders.push({ id: "f1a", name: "케이스 스터디", goal: "", areaId: "a1", parentId: "f1", start: addDays(today, -10), end: addDays(today, 12), habits: false });
+  folders.push({ id: "f1b", name: "포트폴리오 사이트", goal: "", areaId: "a1", parentId: "f1", start: addDays(today, -4), end: addDays(today, 22), habits: false });
+  folders.push({ id: "f5a", name: "수강신청", goal: "", areaId: "a0", parentId: "f5", start: addDays(today, -3), end: addDays(today, 40), habits: false });
   folders.push({ id: "fh", name: "운동 주 3회", goal: "", areaId: "a3", parentId: null, start: null, end: null, habits: true });
   for (const [k, a] of [["water", 3], ["read", 7], ["longform", 5], ["english", 7]] as const) folders.push({ id: `fh-${k}`, name: `${HABIT_LABEL[k]} 매일`, goal: "", areaId: `a${a}`, parentId: null, start: null, end: null, habits: true });
   folders.push({ id: "fd", name: "자격증 서류", goal: "", areaId: "a6", parentId: null, start: null, end: null, habits: false });
@@ -48,6 +52,10 @@ export function makeDemo(): Snapshot {
       areaId: null,
       parentId: null,
     });
+  }
+  for (const [i, t] of tasks.entries()) {
+    if (t.folderId === "f1") t.folderId = ["f1", "f1a", "f1b"][i % 3];
+    if (t.folderId === "f5" && i % 2) t.folderId = "f5a";
   }
   // 습관 폴더 할 일(운동 기록)과 다 끝낸 폴더 하나
   for (let i = 0; i < 22; i++) {
@@ -89,7 +97,9 @@ export function makeDemo(): Snapshot {
     pr("pq0", "quarter", "이번 분기", `${today.slice(0, 4)}-${String(Math.floor((+today.slice(5, 7) - 1) / 3) * 3 + 1).padStart(2, "0")}-01`, today),
     pr("py0", "year", today.slice(0, 4), `${today.slice(0, 4)}-01-01`, `${today.slice(0, 4)}-12-31`),
   ];
-  return { version: 4, builtAt: new Date().toISOString(), today, areas, folders, tasks, memos, uploads, periods, days, history };
+  const open = tasks.filter((t) => !t.completedAt).slice(0, 4);
+  const focus = [0, 0, 1, 2, 4, 5].map((k, i) => ({ id: `fo-${i}`, taskId: open[i % open.length]?.id ?? null, date: addDays(today, -k), minutes: 25 }));
+  return { version: 4, builtAt: new Date().toISOString(), today, areas, folders, tasks, memos, uploads, periods, days, history, focus };
 }
 
 export function installDemo() {
@@ -158,6 +168,11 @@ export function installDemo() {
     if (method === "PATCH" && fo) {
       snap.folders = snap.folders.map((f) => (f.id === fo[1] ? { ...f, ...body } : f));
       return ok({ folder: snap.folders.find((f) => f.id === fo[1]) });
+    }
+    if (method === "POST" && p === "/api/focus") {
+      const f = { id: `fo${++n}`, taskId: body.taskId ?? null, date: snap.today, minutes: body.minutes };
+      snap.focus = [...(snap.focus ?? []), f];
+      return ok({ focus: f }, 201);
     }
     if (method === "POST" && p === "/api/import") return ok({ error: "미리보기에서는 가져오기를 할 수 없어요." }, 400);
     return ok({ error: "없는 주소예요." }, 404);
