@@ -68,22 +68,21 @@ function Water({ level, tone = "sage" }: { level: number; tone?: "sage" | "deep"
   );
 }
 
-/** 색이 번지는 구슬 (레퍼런스: 흐린 그라데이션 구). 생각하는 동안엔 더 빨리 돌아요. */
-export function Aura({ level, thinking = false, small = false }: { level: number; thinking?: boolean; small?: boolean }) {
-  const r = 95, c = 2 * Math.PI * r;
+/** 색이 번지는 구슬 (레퍼런스: 흐린 그라데이션 포스터 구).
+ *  테두리 선 없이 가장자리가 바탕으로 번지고, 안쪽엔 맑은 색 두세 개가 휘어진 띠로 나뉘어요.
+ *  색은 시간대마다 달라요: 아침(5~12시) 하늘색, 낮(12~18시) 노랑·초록, 저녁·밤 주황·보라. 생각하는 동안엔 더 빨리 돌아요. */
+export type AuraTone = "ice" | "lime" | "dusk";
+export const auraTone = (h = new Date().getHours()): AuraTone => (h >= 5 && h < 12 ? "ice" : h >= 12 && h < 18 ? "lime" : "dusk");
+export function Aura({ thinking = false, small = false, tone }: { thinking?: boolean; small?: boolean; tone?: AuraTone }) {
+  const t = tone ?? auraTone();
   return (
-    <span className={`aura-wrap${thinking ? " thinking" : ""}${small ? " small" : ""}`} aria-hidden="true">
+    <span className={`aura-wrap tone-${t}${thinking ? " thinking" : ""}${small ? " small" : ""}`} aria-hidden="true">
       <span className="aura-halo" />
+      <span className="aura-rim" />
       <span className="aura">
-        <span className="aura-swirl" />
+        <span className="aura-fold" />
         <span className="aura-shine" />
       </span>
-      {!small && (
-        <svg className="aura-arc" viewBox="0 0 200 200">
-          <circle cx="100" cy="100" r={r} className="aura-arc-bg" />
-          <circle cx="100" cy="100" r={r} className="aura-arc-fg" strokeDasharray={`${c * Math.max(0, Math.min(1, level))} ${c}`} transform="rotate(-90 100 100)" />
-        </svg>
-      )}
     </span>
   );
 }
@@ -163,7 +162,7 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
   const focusToday = (snap.focus ?? []).filter((f) => f.date === snap.today).reduce((s, f) => s + f.minutes, 0);
 
   return (
-    <section className={`orb-wrap${run ? " running" : ""} look-${look}`} aria-label={run ? "집중 타이머" : "오늘 진행률"}>
+    <section className={`orb-wrap${run ? " running" : ""} look-${look}${look === "aura" ? ` tone-${auraTone()}` : ""}`} aria-label={run ? "집중 타이머" : "오늘 진행률"}>
       {run ? (
         <span className="pill ink orb-cta">
           <Icon name="timer" size={15} /> {run.pausedAt ? "잠깐 멈춤" : "집중하는 중"}
@@ -183,7 +182,7 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
         onClick={() => (run ? pause() : look === "aura" ? setAsking(true) : setPicking(true))}
         aria-label={run ? (run.pausedAt ? "다시 시작" : "잠깐 멈추기") : look === "aura" ? `오늘 ${Math.round(pct * 100)}%, 눌러서 AI에게 묻기` : `오늘 ${Math.round(pct * 100)}%, 눌러서 집중 시작`}
       >
-        {look === "aura" ? <Aura level={run ? Math.min(1, elapsed / total) : pct} /> : <Water level={run ? Math.min(1, elapsed / total) : pct} tone={run ? "deep" : "sage"} />}
+        {look === "aura" ? <Aura thinking={!!run && !run.pausedAt} /> : <Water level={run ? Math.min(1, elapsed / total) : pct} tone={run ? "deep" : "sage"} />}
         <span className="orb-text">
           {run ? (
             <>
@@ -290,7 +289,7 @@ function AskSheet({ store, onClose }: { store: Store; onClose: () => void }) {
   return (
     <Sheet title="AI에게 묻기" onClose={onClose}>
       <div className="ask-head">
-        <Aura level={0} thinking={busy} small />
+        <Aura thinking={busy} small />
         <p className="muted">{busy ? "플래너를 읽고 생각하는 중이에요…" : "할 일·습관·지난 7일을 보고 짧게 답해요. 아무것도 바꾸지 않아요."}</p>
       </div>
       <div className="chips" style={{ marginBottom: 12 }}>
