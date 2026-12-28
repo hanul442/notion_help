@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { burnUp, computeProgress, isDone, isOpen, projectFolders, subtreeIds, tasksIn } from "../../../shared/analytics";
 import { Lines } from "../charts";
-import { fmtDay, Icon, notionUrl, pct, TaskRow } from "../ui";
+import { CountUp, fmtDay, Icon, pct, TaskRow } from "../ui";
 import type { ScreenProps } from "../App";
 
 export function Projects({ snap, store, openTask }: ScreenProps) {
@@ -38,7 +38,7 @@ export function Projects({ snap, store, openTask }: ScreenProps) {
             {f.goal && <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{f.goal}</div>}
             <div className="folder" style={{ cursor: "default", marginTop: 0 }}>
               <span className="pct">
-                {pct(p.pct)}
+                {p.pct === null ? "–" : <CountUp value={Math.round(p.pct * 100)} />}
                 <small>%</small>
               </span>
             </div>
@@ -99,9 +99,6 @@ export function Projects({ snap, store, openTask }: ScreenProps) {
                   <div className="title">{m.name}</div>
                   <div className="meta">{[m.type, fmtDay(m.createdAt)].filter(Boolean).join(" · ")}</div>
                 </div>
-                <a className="btn small ghost" href={notionUrl(m.id)} target="_blank" rel="noreferrer">
-                  열기
-                </a>
               </div>
             ))}
           </div>
@@ -121,7 +118,7 @@ export function Projects({ snap, store, openTask }: ScreenProps) {
             <div className="muted" style={{ fontSize: 12 }}>{areaName(fo.areaId) || "분야 없음"}</div>
             <div style={{ fontWeight: 600, marginBottom: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fo.name}</div>
             <span className="pct">
-              {pct(p.pct)}
+              {p.pct === null ? "–" : <CountUp value={Math.round(p.pct * 100)} />}
               <small>%</small>
             </span>
             <div className="bar" style={{ margin: "10px 0 8px" }}>

@@ -1,8 +1,9 @@
-// 화면에서 고친 내용을 노션 답을 기다리지 않고 먼저 보여 주기 위한 계산이에요.
-// Worker의 taskPatchProps 와 같은 규칙을 따라요.
+// 화면에서 고친 내용을 서버 답을 기다리지 않고 먼저 보여 주기 위한 계산이에요.
+// Worker의 taskPatchCols 와 같은 규칙을 따라요.
 import type { Size, State, Task } from "./types";
 
 export interface TaskPatch {
+  name?: string;
   state?: State;
   done?: boolean;
   now?: boolean;
@@ -29,5 +30,6 @@ export function applyTaskPatch(old: Task, p: TaskPatch, today: string): Task {
   }
   if (p.size !== undefined) t.size = p.size;
   if (p.folderId !== undefined) t.folderId = p.folderId;
+  if (typeof p.name === "string" && p.name.trim()) t.name = p.name.trim();
   return t;
 }

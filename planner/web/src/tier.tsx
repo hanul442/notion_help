@@ -1,5 +1,6 @@
 // 티어 표시 부품
 import type { CSSProperties } from "react";
+import { CountUp } from "./ui";
 import { seasonDaysLeft, seasonLabel, type AreaScore, type TierInfo } from "../../shared/tier";
 
 const tc = (t: TierInfo) => ({ "--tc": t.color }) as CSSProperties;
@@ -47,7 +48,7 @@ export function TierCard({ s, gain, last }: { s: AreaScore; gain?: number | null
         <TierBadge t={t} />
       </div>
       <div className="big">
-        {n(s.score)}
+        <CountUp value={s.score} />
         <small style={{ fontSize: 13, color: "var(--muted)", fontWeight: 500 }}> 점</small>
         {!!gain && gain > 0 && <span className="pts" style={{ marginLeft: 6 }}>이번 주 +{n(gain)}</span>}
       </div>

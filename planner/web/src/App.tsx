@@ -68,6 +68,7 @@ export function App() {
     <div className="app">
       <nav className="side" aria-label="화면">
         <div className="brand">한 걸음</div>
+        <div className="brand-sub">Life planner</div>
         {SCREENS.map((s) => (
           <button key={s.key} className={screen === s.key ? "on" : ""} aria-current={screen === s.key ? "page" : undefined} onClick={() => go(s.key)}>
             <Icon name={s.icon} size={18} /> {s.label}
@@ -86,7 +87,7 @@ export function App() {
             <h1>{cur.title}</h1>
           </div>
           <div className="tools">
-            <button className="iconbtn" aria-label="노션에서 새로 읽기" onClick={() => store.reload(true)} disabled={store.loading}>
+            <button className="iconbtn" aria-label="새로 읽기" onClick={() => store.reload(true)} disabled={store.loading}>
               <Icon name="refresh" size={18} />
             </button>
             <button className="iconbtn" aria-label={theme === "dark" ? "밝게" : "어둡게"} onClick={toggleTheme}>
@@ -96,10 +97,12 @@ export function App() {
         </div>
 
         {snap ? (
-          <cur.Comp snap={snap} store={store} openTask={setTask} openCapture={() => setCapture(true)} go={go} />
+          <div className="screen" key={screen}>
+            <cur.Comp snap={snap} store={store} openTask={setTask} openCapture={() => setCapture(true)} go={go} />
+          </div>
         ) : (
           <div className="card">
-            <div className="empty">{store.error ?? "노션에서 불러오는 중이에요…"}</div>
+            <div className="empty">{store.error ?? "불러오는 중이에요…"}</div>
           </div>
         )}
       </main>

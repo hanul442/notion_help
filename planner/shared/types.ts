@@ -19,6 +19,12 @@ export const HABIT_LABEL: Record<HabitKey, string> = {
 export const SIZE_LABEL: Record<Size, string> = { xs: "S1", s: "S2", m: "S3", l: "S5", xl: "S8" };
 export const SIZE_ORDER: Size[] = ["xs", "s", "m", "l", "xl"];
 
+/** 그날 고른 에너지 (노션 매일 회고 ᴇɴᴇʀɢʏ) */
+export type Energy = "풀" | "보통" | "저전력";
+export const ENERGIES: Energy[] = ["풀", "보통", "저전력"];
+/** 저전력 날에도 하는 최소 습관. 나머지는 그날 "쉼"이라 연속 기록이 끊기지 않아요. */
+export const MIN_HABITS: HabitKey[] = ["water", "english"];
+
 export interface Area {
   id: string;
   name: string;
@@ -61,6 +67,7 @@ export interface DayReview {
   problem: string;
   try: string;
   habits: Record<HabitKey, boolean>;
+  energy: Energy | null;
 }
 export type PeriodKind = "week" | "month" | "quarter" | "year";
 /** 주·달·분기·년 회고 (페이지는 review-sync 가 만들어요) */

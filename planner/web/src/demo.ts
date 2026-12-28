@@ -63,7 +63,10 @@ export function makeDemo(): Snapshot {
   const days: DayReview[] = [];
   for (let i = 364; i >= 0; i--) {
     const n = i === 0 ? 2 : Math.floor(rnd() * 6);
-    days.push({ id: `r${i}`, date: addDays(today, -i), keep: i === 1 ? "계획한 공부 다 끝냄" : "", problem: "", try: "", habits: { water: n > 0, read: n > 1, longform: n > 2, english: n > 3, workout: n > 4 } });
+    const e = i === 0 ? null : (["풀", "보통", "보통", "저전력"] as const)[Math.floor(rnd() * 4)];
+    // 저전력 날은 물·영어만 한 날로
+    const h = e === "저전력" ? { water: true, read: false, longform: false, english: true, workout: false } : { water: n > 0, read: n > 1, longform: n > 2, english: n > 3, workout: n > 4 };
+    days.push({ id: `r${i}`, date: addDays(today, -i), keep: i === 1 ? "계획한 공부 다 끝냄" : "", problem: "", try: "", habits: h, energy: e });
   }
   const history = Array.from({ length: 14 }, (_, k) => {
     const i = 13 - k;
@@ -146,6 +149,17 @@ export function installDemo() {
       snap.memos = snap.memos.filter((m) => !p.endsWith(m.id));
       return ok({ ok: true });
     }
+    if (method === "POST" && p === "/api/folders") {
+      const f = { id: `nf${++n}`, name: body.name, goal: body.goal ?? "", areaId: body.areaId ?? null, parentId: body.parentId ?? null, start: body.start ?? null, end: body.end ?? null, habits: !!body.habits };
+      snap.folders.push(f);
+      return ok({ folder: f }, 201);
+    }
+    const fo = p.match(/^\/api\/folders\/(.+)$/);
+    if (method === "PATCH" && fo) {
+      snap.folders = snap.folders.map((f) => (f.id === fo[1] ? { ...f, ...body } : f));
+      return ok({ folder: snap.folders.find((f) => f.id === fo[1]) });
+    }
+    if (method === "POST" && p === "/api/import") return ok({ error: "미리보기에서는 가져오기를 할 수 없어요." }, 400);
     return ok({ error: "없는 주소예요." }, 404);
   };
 }

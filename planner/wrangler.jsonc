@@ -1,4 +1,4 @@
-// Cloudflare Worker 하나가 화면(dist/, web/ 에서 빌드)과 노션 중계(/api/*)를 같이 맡아요.
+// Cloudflare Worker 하나가 화면(dist/, web/ 에서 빌드)과 데이터(/api/*, D1)를 같이 맡아요.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hangeoreum-planner",
@@ -16,16 +16,18 @@
   },
   // 메모 분류용 Cloudflare Workers AI (무료 한도 안에서 써요)
   "ai": { "binding": "AI" },
-  "kv_namespaces": [
-    // 대시보드에서 만든 hangeoreum-cache (2026-12-26)
-    { "binding": "CACHE", "id": "a40dd3269c264089b6ea47db1830cea0" }
+  // 할 일·폴더·회고를 담는 D1 (대시보드에서 만든 hangeoreum-db). 표는 Worker가 처음 열릴 때 src/sql.ts 대로 만들어요.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hangeoreum-db",
+      // 대시보드에서 D1을 만든 뒤 나오는 Database ID 로 바꿔 주세요.
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
   ]
-  // 5분 크론은 껐어요: 무료 요금제는 계정 전체에 크론이 5개까지라 다른 Worker가 이미 다 쓰고 있어요.
-  // 크론 없이도 화면을 열 때 1분 넘은 묶음이면 뒤에서 새로 읽고, 하루 기록도 그날 처음 열 때 남아요.
-  // 크론 자리가 생기면 아래를 다시 넣으면 돼요.
-  //   "triggers": { "crons": ["*/5 * * * *"] }
+  // 크론은 안 써요: 무료 요금제는 계정 전체에 크론이 5개까지라 다른 Worker가 이미 다 쓰고 있어요.
+  // 회고 기간 줄과 하루 기록은 그날 처음 화면을 열 때 만들어요.
   // 설정값은 모두 비밀값으로 넣어요 (레포가 공개라서 메일 주소 등을 파일에 두지 않아요).
-  //   npx wrangler secret put NOTION_TOKEN
   //   npx wrangler secret put ACCESS_TEAM_DOMAIN   예: hanseo.cloudflareaccess.com
   //   npx wrangler secret put ACCESS_AUD           Access 앱의 Application Audience (AUD) 태그
   //   npx wrangler secret put ALLOWED_EMAILS       들어올 메일 (쉼표로 여러 개)

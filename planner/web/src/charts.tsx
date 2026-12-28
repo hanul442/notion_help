@@ -1,17 +1,16 @@
 // 그래프 부품. 외부 라이브러리 없이 SVG로 그려요.
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 export function Donut({ value, max, label, color = "var(--green)", sub }: { value: number; max: number; label: string; color?: string; sub?: ReactNode }) {
   const r = 34;
-  const c = 2 * Math.PI * r;
-  const frac = max > 0 ? Math.min(1, value / max) : 0;
+    const frac = max > 0 ? Math.min(1, value / max) : 0;
   return (
     <div>
       <svg viewBox="0 0 84 84" width="100%" style={{ maxWidth: 108 }} role="img" aria-label={`${label} ${value}`}>
-        <circle cx="42" cy="42" r={r} fill="none" stroke="var(--line)" strokeWidth="8" />
-        <circle cx="42" cy="42" r={r} fill="none" stroke={color} strokeWidth="8" strokeLinecap="round" strokeDasharray={`${c * frac} ${c}`} transform="rotate(-90 42 42)" />
+        <circle cx="42" cy="42" r={r} fill="none" stroke="var(--line)" strokeWidth="6" />
+        <circle className="ring" cx="42" cy="42" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" pathLength={100} strokeDasharray={`${frac * 100} 100`} transform="rotate(-90 42 42)" />
         <text x="42" y="49" textAnchor="middle" style={{ fill: "var(--text)", fontSize: 22, fontWeight: 600 }}>
           {value}
         </text>
@@ -62,7 +61,9 @@ export function Lines({ series, labels, height = 120, max: fixedMax, unit = "" }
         )}
         {series.map((s) => {
           const pts = s.values.map((v, i) => (v === null ? null : `${r1(x(i))},${r1(y(v))}`)).filter(Boolean);
-          return <polyline key={s.label} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dashed ? "4 4" : undefined} strokeLinejoin="round" strokeLinecap="round" points={pts.join(" ")} />;
+          if (!pts.length) return null;
+          // 점선이 아닌 선은 왼쪽부터 그려지며 나타나요.
+          return <path key={s.label} className={s.dashed ? undefined : "draw"} pathLength={s.dashed ? undefined : 1} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dashed ? "4 4" : undefined} strokeLinejoin="round" strokeLinecap="round" d={`M${pts.join("L")}`} />;
         })}
       </svg>
       {series.length > 1 && (
@@ -122,7 +123,7 @@ export function Bars({
                 const hh = h(v);
                 const yy = H - pad.b - acc - hh;
                 acc += hh;
-                return v > 0 ? <rect key={st.label} x={r1(cx)} y={r1(yy)} width={r1(w)} height={r1(Math.max(hh, 1))} rx="2" fill={st.color} /> : null;
+                return v > 0 ? <rect key={st.label} className="grow" style={{ animationDelay: `${i * 35}ms` }} x={r1(cx)} y={r1(yy)} width={r1(w)} height={r1(Math.max(hh, 1))} rx="2" fill={st.color} /> : null;
               })}
               {totals[i] > 0 && (
                 <text x={cx + w / 2} y={H - pad.b - acc - 3} textAnchor="middle" style={{ fill: "var(--text)" }}>
@@ -188,5 +189,56 @@ export function Heatmap({ cells, levels = 4, label }: { cells: { day: string; va
         ))}
       </div>
     </div>
+  );
+}
+
+/** 면 그래프: 선 아래를 옅게 채우고 마지막 점을 찍어요. 작게 쓰면 스파크라인. */
+export function Area({
+  values,
+  height = 90,
+  color = "var(--accent)",
+  label,
+  baseline = true,
+  dot = true,
+  min: fixedMin,
+  width = 320,
+}: {
+  values: (number | null)[];
+  height?: number;
+  color?: string;
+  label: string;
+  baseline?: boolean;
+  dot?: boolean;
+  min?: number;
+  width?: number;
+}) {
+  const id = "g" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  const W = width;
+  const H = height;
+  const pad = { t: 6, b: baseline ? 4 : 2, x: 3 };
+  const pts = values.map((v, i) => ({ v, i })).filter((p): p is { v: number; i: number } => p.v !== null);
+  const n = values.length;
+  if (pts.length === 0) return <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${label}: 기록 없음`} />;
+  const max = Math.max(...pts.map((p) => p.v));
+  const min = fixedMin ?? Math.min(0, ...pts.map((p) => p.v));
+  const span = max - min || 1;
+  const x = (i: number) => pad.x + (n <= 1 ? (W - 2 * pad.x) : (i / (n - 1)) * (W - 2 * pad.x));
+  const y = (v: number) => pad.t + (1 - (v - min) / span) * (H - pad.t - pad.b);
+  const line = pts.map((p, k) => `${k ? "L" : "M"}${r1(x(p.i))},${r1(y(p.v))}`).join("");
+  const last = pts[pts.length - 1];
+  const fill = `${line}L${r1(x(last.i))},${H - pad.b}L${r1(x(pts[0].i))},${H - pad.b}Z`;
+  return (
+    <svg className="chart area" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${label}: 마지막 ${Math.round(last.v * 10) / 10}, 가장 높을 때 ${Math.round(max * 10) / 10}`}>
+      <defs>
+        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity="0.32" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {baseline && <line x1="0" x2={W} y1={H - pad.b} y2={H - pad.b} stroke="var(--line)"/>}
+      <path className="soak" d={fill} fill={`url(#${id})`} />
+      <path className="draw" pathLength={1} d={line} fill="none" stroke={color} strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+      {dot && <circle className="pulse" cx={r1(x(last.i))} cy={r1(y(last.v))} r="3" fill={color} />}
+    </svg>
   );
 }

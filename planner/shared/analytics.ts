@@ -1,6 +1,6 @@
 // 화면에 보이는 숫자와 그래프는 모두 여기서 계산해요. 노션 수식 대신 이 함수들이 기준이에요.
 import { addDays, dayNumber, monthKey, range, weekStart, weekday } from "./dates";
-import { HABIT_KEYS, SIZE_ORDER, type Area, type DayReview, type Folder, type HabitKey, type Size, type StatPoint, type State, type Task } from "./types";
+import { HABIT_KEYS, MIN_HABITS, SIZE_ORDER, type Energy, type Area, type DayReview, type Folder, type HabitKey, type Size, type StatPoint, type State, type Task } from "./types";
 
 // ── 상태 ─────────────────────────────────────────────
 export function stateOf(t: Task): State {
@@ -23,12 +23,22 @@ const doneOn = (tasks: Task[], day: string) => tasks.filter((t) => t.completedAt
 // ── 홈 ───────────────────────────────────────────────
 export const habitCount = (d: DayReview | undefined) => (d ? HABIT_KEYS.filter((k) => d.habits[k]).length : 0);
 
-/** 5개 중 3개 이상 지킨 날이 며칠째 이어지는지. 오늘 아직 못 했으면 어제부터 세요. */
+/** 저전력 날이면 최소 습관만, 아니면 5개 중 min개 이상 */
+export const isLowDay = (d: DayReview | undefined) => d?.energy === "저전력";
+export function dayKept(d: DayReview | undefined, min = 3): boolean {
+  if (!d) return false;
+  if (isLowDay(d)) return MIN_HABITS.every((k) => d.habits[k]);
+  return habitCount(d) >= min;
+}
+/** 이 습관이 그날 "쉼"인지 (저전력 날의 최소 습관이 아닌 것) */
+export const isRest = (d: DayReview | undefined, key: HabitKey) => isLowDay(d) && !MIN_HABITS.includes(key) && !d!.habits[key];
+
+/** 5개 중 3개 이상(저전력 날은 최소 습관) 지킨 날이 며칠째 이어지는지. 오늘 아직 못 했으면 어제부터 세요. */
 export function habitStreak(days: DayReview[], today: string, min = 3): number {
   const by = new Map(days.map((d) => [d.date, d]));
-  let d = habitCount(by.get(today)) >= min ? today : addDays(today, -1);
+  let d = dayKept(by.get(today), min) ? today : addDays(today, -1);
   let n = 0;
-  while (habitCount(by.get(d)) >= min) {
+  while (dayKept(by.get(d), min)) {
     n++;
     d = addDays(d, -1);
   }
@@ -37,10 +47,13 @@ export function habitStreak(days: DayReview[], today: string, min = 3): number {
 
 export function habitStreakOne(days: DayReview[], key: HabitKey, today: string): number {
   const by = new Map(days.map((d) => [d.date, d]));
+  // 오늘 아직 안 했으면 어제부터 세요. 저전력 날의 "쉼"은 세지도 끊지도 않아요.
   let d = by.get(today)?.habits[key] ? today : addDays(today, -1);
   let n = 0;
-  while (by.get(d)?.habits[key]) {
-    n++;
+  for (let guard = 0; guard < 400; guard++) {
+    const r = by.get(d);
+    if (r?.habits[key]) n++;
+    else if (!isRest(r, key)) break;
     d = addDays(d, -1);
   }
   return n;
@@ -60,9 +73,16 @@ export interface NowItem {
   task: Task;
   suggested: boolean;
 }
-/** 지금 할 것 3개: NOW 체크한 일 먼저, 모자라면 기한초과·마감 가까운 일을 추천으로 채워요. */
-export function nowList(tasks: Task[], today: string, n = 3): NowItem[] {
-  const byDeadline = (a: Task, b: Task) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999");
+/** 저전력 날에 남기는 작은 일: S1·S2 */
+export const isSmall = (t: Task) => t.size === "xs" || t.size === "s";
+
+/** 지금 할 것 3개: NOW 체크한 일 먼저, 모자라면 기한초과·마감 가까운 일을 추천으로 채워요.
+ * 저전력이면 작은 일만, 풀이면 같은 마감 안에서 큰 일을 먼저 보여 줘요. */
+export function nowList(tasks: Task[], today: string, n = 3, energy: Energy | null = null): NowItem[] {
+  const big = (t: Task) => (energy === "풀" ? (energyOf(t) === "big" ? 0 : 1) : 0);
+  const byDeadline = (a: Task, b: Task) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || big(a) - big(b);
+  const fits = (t: Task) => energy !== "저전력" || isSmall(t);
+  tasks = tasks.filter(fits);
   const picked = tasks.filter((t) => isOpen(t) && t.now && stateOf(t) !== "보관함").sort(byDeadline);
   const out: NowItem[] = picked.slice(0, n).map((task) => ({ task, suggested: false }));
   if (out.length < n) {
@@ -75,6 +95,15 @@ export function nowList(tasks: Task[], today: string, n = 3): NowItem[] {
     }
   }
   return out;
+}
+
+/** 저전력 날에 뒤로 미뤄 둔 큰 일 (지금 할 것에 넣었던 것) */
+export const hiddenBig = (tasks: Task[]) => tasks.filter((t) => isOpen(t) && t.now && !isSmall(t)).length;
+
+/** 기간 안의 날마다 에너지와 끝낸 일 수 (주간 회고 그래프) */
+export function energyDays(days: DayReview[], tasks: Task[], start: string, end: string): { day: string; energy: Energy | null; done: number }[] {
+  const by = new Map(days.map((d) => [d.date, d]));
+  return range(start, end).map((day) => ({ day, energy: by.get(day)?.energy ?? null, done: tasks.filter((t) => t.completedAt === day).length }));
 }
 
 /** 이번 주 월~일 끝낸 일 수 */

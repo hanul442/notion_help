@@ -17,7 +17,7 @@ const props: ScreenProps = { snap, store, openTask: () => {}, openCapture: () =>
 
 describe("화면 그리기", () => {
   for (const [name, C, must] of [
-    ["홈", Home, "시즌 티어"],
+    ["홈", Home, "지금 할 것"],
     ["프로젝트", Projects, "포트폴리오"],
     ["습관", Habits, "1년 달력"],
     ["관리", Manage, "보관함"],
@@ -30,4 +30,24 @@ describe("화면 그리기", () => {
       expect(html).not.toContain("NaN");
     });
   }
+});
+
+describe("D1 로 바꾸며 더한 화면", () => {
+  it("가져오기·백업 카드", async () => {
+    const { DataCard } = await import("../web/src/data");
+    const html = renderToString(<DataCard snap={snap} store={store} />);
+    expect(html).toContain("백업 파일 받기");
+    expect(html).toContain("/api/export");
+  });
+  it("폴더 만들기·고치기", async () => {
+    const { FolderSheet } = await import("../web/src/ui");
+    const f = snap.folders.find((x) => !x.habits)!;
+    expect(renderToString(<FolderSheet folder={null} snap={snap} store={store} onClose={() => {}} />)).toContain("새 폴더");
+    const html = renderToString(<FolderSheet folder={f} snap={snap} store={store} onClose={() => {}} />);
+    expect(html).toContain("폴더 고치기");
+    expect(html).toContain(f.name);
+  });
+  it("노션 링크가 남지 않음", () => {
+    for (const C of [Home, Projects, Manage, Review]) expect(renderToString(<C {...props} />)).not.toContain("notion.so");
+  });
 });

@@ -1,15 +1,11 @@
 import type { Env } from "./env";
 import { verifyAccess } from "./access";
-import { Notion, NotionError } from "./notion";
-import { CAPTURE_MEMO_TYPE, DAY_TEMPLATE, DS, HABIT_FOLDERS, HABITS, NOTION_SIZE, P, PERIOD_DAY, TIME_ZONE, type HabitKey } from "./schema";
-import { W } from "./props";
+import { CAPTURE_MEMO_TYPE, HABIT_FOLDERS } from "./schema";
 import { localDay } from "../shared/dates";
-import { HABIT_LABEL, STATES, SIZE_ORDER, type DayReview, type Size, type Snapshot, type State, type Task } from "../shared/types";
-import { appendHistory, statPoint } from "../shared/analytics";
-import { scoreMap, seasonOf, seasonScores } from "../shared/tier";
-import { buildSnapshot, toDayReview, toMemo, toPeriodReview, toTask } from "./snapshot";
-import { isStale, readHistory, readSnapshot, tryLock, unlock, writeHistory, writeSnapshot } from "./cache";
+import { ENERGIES, HABIT_KEYS, HABIT_LABEL, STATES, SIZE_ORDER, type DayReview, type Folder, type Memo, type PeriodReview, type Size, type State, type Task } from "../shared/types";
+import { dayStmt, ensureDay, folderStmt, getTask, insertTask, loadSnapshot, newId, periodStmt, taskStmt, toDay, toFolder, toMemo, toPeriod, toTask, updateRow } from "./db";
 import { classify } from "./ai";
+import { ensureSchema } from "./sql";
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), {
@@ -18,34 +14,10 @@ const json = (data: unknown, status = 200, headers: Record<string, string> = {})
   });
 const fail = (status: number, error: string) => json({ error }, status);
 
-export const makeNotion = (env: Env) => new Notion({ token: env.NOTION_TOKEN });
-
-/** 노션을 새로 읽어 묶음을 만들고, 오늘 상태별 개수를 기록에 더해요 (하루 한 번만 KV에 써요). */
-export async function refresh(env: Env, notion = makeNotion(env)): Promise<Snapshot> {
-  let history = await readHistory(env);
-  const s = await buildSnapshot(notion, history);
-  const last = history[history.length - 1];
-  if (!last || last.date !== s.today) {
-    history = appendHistory(history, { ...statPoint(s.tasks, s.today), scores: scoreMap(seasonScores(s, seasonOf(s.today))) });
-    await writeHistory(env, history);
-  }
-  const snap = { ...s, history };
-  await writeSnapshot(env, snap);
-  return snap;
-}
-
-async function getSnapshot(env: Env, ctx: ExecutionContext): Promise<Snapshot> {
-  const cached = await readSnapshot(env);
-  if (!cached) return refresh(env);
-  if (isStale(cached) && (await tryLock(env))) {
-    ctx.waitUntil(refresh(env).catch(() => undefined).finally(() => unlock(env)));
-  }
-  return cached;
-}
-
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const isState = (v: unknown): v is State => typeof v === "string" && (STATES as string[]).includes(v);
 const isSize = (v: unknown): v is Size => typeof v === "string" && (SIZE_ORDER as string[]).includes(v);
+const today = () => localDay(new Date());
 
 async function readBody(req: Request): Promise<Record<string, unknown> | null> {
   if (!(req.headers.get("Content-Type") ?? "").includes("application/json")) return null;
@@ -63,11 +35,12 @@ function sameOrigin(req: Request): boolean {
   return origin === null || origin === new URL(req.url).origin;
 }
 
-const withTasks = (s: Snapshot, tasks: Task[]) => ({ ...s, tasks });
+const folderExists = async (db: D1Database, id: string) => !!(await db.prepare("SELECT 1 FROM folders WHERE id = ?").bind(id).first());
+const areaExists = async (db: D1Database, id: string) => !!(await db.prepare("SELECT 1 FROM areas WHERE id = ?").bind(id).first());
 
-/** 할 일 고치기: 상태·완료·지금 할 것·마감·크기·폴더 */
-export function taskPatchProps(old: Task, body: Record<string, unknown>, snap: Snapshot, today: string): Record<string, unknown> | string {
-  const props: Record<string, unknown> = {};
+/** 할 일 고치기: 상태·완료·지금 할 것·마감·크기·폴더 → 바꿀 칸 */
+export async function taskPatchCols(db: D1Database, old: Task, body: Record<string, unknown>, day: string): Promise<Record<string, unknown> | string> {
+  const cols: Record<string, unknown> = {};
   let state: State | undefined;
   if (typeof body.done === "boolean") state = body.done ? "완료" : old.state === "완료" || old.completedAt ? "할 일" : old.state ?? "할 일";
   if (body.state !== undefined) {
@@ -75,296 +48,447 @@ export function taskPatchProps(old: Task, body: Record<string, unknown>, snap: S
     state = body.state;
   }
   if (state) {
-    props[P.tasks.state] = W.select(state);
+    cols.state = state;
     // 완료일이 진행률·회고·티어의 기준이라 상태와 같이 맞춰요.
-    if (state === "완료" && !old.completedAt) props[P.tasks.completedAt] = W.date(today);
-    if (state !== "완료" && old.completedAt) props[P.tasks.completedAt] = W.date(null);
-    if (state === "완료" || state === "취소") props[P.tasks.now] = W.checkbox(false);
+    if (state === "완료" && !old.completedAt) cols.completed_at = day;
+    if (state !== "완료" && old.completedAt) cols.completed_at = null;
+    if (state === "완료" || state === "취소") cols.now = 0;
   }
-  if (typeof body.now === "boolean" && !(state === "완료" || state === "취소")) props[P.tasks.now] = W.checkbox(body.now);
+  if (typeof body.now === "boolean" && !(state === "완료" || state === "취소")) cols.now = body.now ? 1 : 0;
   if (body.deadline !== undefined) {
     if (!(isDay(body.deadline) || body.deadline === null)) return "마감 날짜 형식이 맞지 않아요.";
-    props[P.tasks.deadline] = W.date(body.deadline as string | null);
+    cols.deadline = body.deadline;
     // 처음 마감을 기억해 둬야 연기를 셀 수 있어요.
-    if (!old.firstDeadline && (old.deadline || body.deadline)) props[P.tasks.firstDeadline] = W.date(old.deadline ?? (body.deadline as string));
+    if (!old.firstDeadline && (old.deadline || body.deadline)) cols.first_deadline = old.deadline ?? body.deadline;
   }
   if (body.size !== undefined) {
     if (!(isSize(body.size) || body.size === null)) return "크기 값이 맞지 않아요.";
-    props[P.tasks.size] = W.select(body.size ? NOTION_SIZE[body.size as Size] : null);
+    cols.size = body.size;
   }
   if (body.folderId !== undefined) {
-    if (body.folderId !== null && !snap.folders.some((f) => f.id === body.folderId)) return "폴더를 찾지 못했어요.";
-    props[P.tasks.folder] = W.relation(body.folderId ? [body.folderId as string] : []);
+    if (body.folderId !== null && !(typeof body.folderId === "string" && (await folderExists(db, body.folderId)))) return "폴더를 찾지 못했어요.";
+    cols.folder_id = body.folderId;
   }
-  return props;
+  if (body.name !== undefined) {
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name || name.length > 200) return "할 일 이름을 200자 안으로 적어 주세요.";
+    cols.name = name;
+  }
+  return cols;
 }
 
-async function patchTask(env: Env, ctx: ExecutionContext, id: string, body: Record<string, unknown>) {
-  const snap = await getSnapshot(env, ctx);
-  const old = snap.tasks.find((t) => t.id === id);
-  // 이 앱이 아는 할 일만 고쳐요. 노션의 다른 페이지는 이 중계로 못 건드려요.
+async function patchTask(env: Env, id: string, body: Record<string, unknown>) {
+  const old = await getTask(env.DB, id);
   if (!old) return fail(404, "이 할 일을 찾지 못했어요. 새로고침해 주세요.");
-  const props = taskPatchProps(old, body, snap, localDay(new Date()));
-  if (typeof props === "string") return fail(400, props);
-  if (Object.keys(props).length === 0) return fail(400, "바꿀 내용이 없어요.");
-  const task = toTask(await makeNotion(env).updatePage(id, props));
-  await writeSnapshot(env, withTasks(snap, snap.tasks.map((t) => (t.id === id ? task : t))));
-  return json({ task });
+  const cols = await taskPatchCols(env.DB, old, body, today());
+  if (typeof cols === "string") return fail(400, cols);
+  if (Object.keys(cols).length === 0) return fail(400, "바꿀 내용이 없어요.");
+  await updateRow(env.DB, "tasks", "id", id, cols);
+  return json({ task: await getTask(env.DB, id) });
 }
 
-function newTaskProps(body: Record<string, unknown>, snap: Snapshot): Record<string, unknown> | string {
+const blankTask = (name: string, day: string): Task => ({
+  id: newId(),
+  name,
+  createdAt: day,
+  state: "할 일",
+  now: false,
+  deadline: null,
+  firstDeadline: null,
+  completedAt: null,
+  size: null,
+  folderId: null,
+  areaId: null,
+  parentId: null,
+});
+
+async function createTask(env: Env, body: Record<string, unknown>) {
   const name = typeof body.name === "string" ? body.name.trim() : "";
-  if (!name || name.length > 200) return "할 일 이름을 200자 안으로 적어 주세요.";
-  const props: Record<string, unknown> = { [P.tasks.name]: W.title(name) };
-  props[P.tasks.state] = W.select(isState(body.state) ? body.state : "할 일");
+  if (!name || name.length > 200) return fail(400, "할 일 이름을 200자 안으로 적어 주세요.");
+  const t = blankTask(name, today());
+  if (isState(body.state)) t.state = body.state;
   if (typeof body.folderId === "string") {
-    if (!snap.folders.some((f) => f.id === body.folderId)) return "폴더를 찾지 못했어요.";
-    props[P.tasks.folder] = W.relation([body.folderId]);
+    if (!(await folderExists(env.DB, body.folderId))) return fail(400, "폴더를 찾지 못했어요.");
+    t.folderId = body.folderId;
   }
-  if (isDay(body.deadline)) {
-    props[P.tasks.deadline] = W.date(body.deadline);
-    props[P.tasks.firstDeadline] = W.date(body.deadline);
-  }
-  if (body.now === true) props[P.tasks.now] = W.checkbox(true);
-  if (isSize(body.size)) props[P.tasks.size] = W.select(NOTION_SIZE[body.size]);
-  return props;
+  if (isDay(body.deadline)) t.deadline = t.firstDeadline = body.deadline;
+  if (body.now === true) t.now = true;
+  if (isSize(body.size)) t.size = body.size;
+  await insertTask(env.DB, t);
+  return json({ task: t }, 201);
 }
 
-async function createTask(env: Env, ctx: ExecutionContext, body: Record<string, unknown>) {
-  const snap = await getSnapshot(env, ctx);
-  const props = newTaskProps(body, snap);
-  if (typeof props === "string") return fail(400, props);
-  const task = toTask(await makeNotion(env).createPage(DS.tasks, props));
-  await writeSnapshot(env, withTasks(snap, [...snap.tasks, task]));
-  return json({ task }, 201);
-}
-
-async function classifyCapture(env: Env, ctx: ExecutionContext, body: Record<string, unknown>) {
+async function classifyCapture(env: Env, body: Record<string, unknown>) {
   const text = typeof body.text === "string" ? body.text : "";
   if (!text.trim()) return fail(400, "붙여넣은 내용이 없어요.");
   if (text.length > 5000) return fail(400, "한 번에 5,000자까지 넣을 수 있어요.");
-  const snap = await getSnapshot(env, ctx);
-  return json(await classify(env, text, snap.folders));
+  const folders = ((await env.DB.prepare("SELECT * FROM folders").all()).results as any[]).map(toFolder);
+  return json(await classify(env, text, folders));
 }
 
-async function commitCapture(env: Env, ctx: ExecutionContext, body: Record<string, unknown>) {
+async function commitCapture(env: Env, body: Record<string, unknown>) {
   const items = Array.isArray(body.items) ? body.items : null;
   if (!items || items.length === 0 || items.length > 50) return fail(400, "넣을 줄을 1~50개로 보내 주세요.");
-  const snap = await getSnapshot(env, ctx);
-  const folderOk = (id: unknown) => id === null || id === undefined || (typeof id === "string" && snap.folders.some((f) => f.id === id));
+  const folderIds = new Set(((await env.DB.prepare("SELECT id FROM folders").all()).results as any[]).map((r) => r.id as string));
   for (const it of items as any[]) {
     if (!it || typeof it.text !== "string" || !it.text.trim() || it.text.length > 200) return fail(400, "줄마다 200자 안으로 적어 주세요.");
     if (it.kind !== "task" && it.kind !== "memo") return fail(400, "할 일인지 메모인지 정해 주세요.");
-    if (!folderOk(it.folderId)) return fail(400, "폴더를 찾지 못했어요.");
+    if (!(it.folderId === null || it.folderId === undefined || (typeof it.folderId === "string" && folderIds.has(it.folderId)))) return fail(400, "폴더를 찾지 못했어요.");
   }
-  const notion = makeNotion(env);
+  const day = today();
   const tasks: Task[] = [];
-  const memos = [];
-  const failedIdx: number[] = [];
-  for (const [i, it] of (items as any[]).entries()) {
-    try {
-      if (it.kind === "task") {
-        const props: Record<string, unknown> = { [P.tasks.name]: W.title(it.text.trim()), [P.tasks.state]: W.select("보관함") };
-        if (it.folderId) props[P.tasks.folder] = W.relation([it.folderId]);
-        tasks.push(toTask(await notion.createPage(DS.tasks, props)));
-      } else {
-        const props: Record<string, unknown> = { [P.memo.name]: W.title(it.text.trim()), [P.memo.type]: W.select(CAPTURE_MEMO_TYPE) };
-        if (it.folderId) props[P.memo.folder] = W.relation([it.folderId]);
-        memos.push(toMemo(await notion.createPage(DS.memo, props)));
-      }
-    } catch {
-      failedIdx.push(i);
+  const memos: Memo[] = [];
+  const stmts: D1PreparedStatement[] = [];
+  for (const it of items as any[]) {
+    if (it.kind === "task") {
+      const t = { ...blankTask(it.text.trim(), day), state: "보관함" as State, folderId: it.folderId ?? null };
+      tasks.push(t);
+      stmts.push(taskStmt(env.DB, t));
+    } else {
+      const m: Memo = { id: newId(), name: it.text.trim(), type: CAPTURE_MEMO_TYPE, createdAt: day, folderId: it.folderId ?? null };
+      memos.push(m);
+      stmts.push(env.DB.prepare("INSERT INTO memos (id, name, type, created_at, folder_id) VALUES (?, ?, ?, ?, ?)").bind(m.id, m.name, m.type, m.createdAt, m.folderId));
     }
   }
-  await writeSnapshot(env, { ...snap, tasks: [...snap.tasks, ...tasks], memos: [...memos, ...snap.memos] });
-  const failed = failedIdx.length;
-  return json({ tasks, memos, failed, failedIdx }, failed && !tasks.length && !memos.length ? 502 : 201);
+  // 한 묶음으로 넣어서, 실패하면 하나도 안 들어가요. 화면은 그대로 폰에 두었다가 다시 보내요.
+  await env.DB.batch(stmts);
+  return json({ tasks, memos, failed: 0, failedIdx: [] }, 201);
 }
 
-async function patchMemo(env: Env, ctx: ExecutionContext, id: string, body: Record<string, unknown>) {
-  const snap = await getSnapshot(env, ctx);
-  if (!snap.memos.some((m) => m.id === id)) return fail(404, "이 메모를 찾지 못했어요. 새로고침해 주세요.");
+async function patchMemo(env: Env, id: string, body: Record<string, unknown>) {
+  const r = await env.DB.prepare("SELECT id FROM memos WHERE id = ?").bind(id).first();
+  if (!r) return fail(404, "이 메모를 찾지 못했어요. 새로고침해 주세요.");
   if (body.done !== true) return fail(400, "바꿀 내용이 없어요.");
-  await makeNotion(env).updatePage(id, { [P.memo.done]: W.checkbox(true) });
-  await writeSnapshot(env, { ...snap, memos: snap.memos.filter((m) => m.id !== id) });
+  await updateRow(env.DB, "memos", "id", id, { done: 1 });
   return json({ ok: true });
 }
 
-/** 오늘 매일 회고 페이지를 찾고, 없으면 만들어요.
- * 보통은 review-sync 가 자정에 만들지만, 늦거나 실패해도 습관 체크가 사라지지 않게 웹이 대신 만들어요.
- * review-sync 는 ᴘᴇʀɪᴏᴅ=ᴅᴀʏ·ᴅᴀᴛᴇ 로 기존 페이지를 찾으니 두 번 생기지 않고, 주간 회고 연결도 그쪽이 해 줘요. */
-/** 테스트에서 기다리는 시간을 줄이려고 밖에서 바꿀 수 있게 둬요. */
-export const timing = { wait: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
-
-export async function ensureTodayReview(env: Env, snap: Snapshot, notion = makeNotion(env)): Promise<DayReview> {
-  const wait = timing.wait;
-  const today = localDay(new Date());
-  const cached = snap.days.find((d) => d.date === today);
-  if (cached) return cached;
-  const find = async () => {
-    const rows = await notion.queryAll(DS.review, {
-      filter: { and: [{ property: P.review.period, select: { equals: PERIOD_DAY } }, { property: P.review.date, date: { equals: today } }] },
-    });
-    return rows.length ? toDayReview(rows[0]) : null;
-  };
-  const found = await find();
-  if (found) return found;
-  // 두 요청이 동시에 와도 한 번만 만들게 잠깐 잠가요.
-  const lockKey = `day-create:${today}`;
-  if (await env.CACHE.get(lockKey)) {
-    await wait(5000);
-    const again = await find();
-    if (again) return again;
-    throw new DayReviewMissing();
-  }
-  await env.CACHE.put(lockKey, "1", { expirationTtl: 120 });
-  const properties = {
-    [P.review.name]: W.title(today),
-    [P.review.period]: W.select(PERIOD_DAY),
-    [P.review.date]: W.date(today),
-  };
-  let page: any;
-  try {
-    page = await notion.request("POST", "/pages", {
-      parent: { type: "data_source_id", data_source_id: DS.review },
-      properties,
-      template: { type: "template_id", template_id: DAY_TEMPLATE, timezone: TIME_ZONE },
-    });
-    await wait(4000); // 템플릿은 조금 늦게 붙어서, 붙은 뒤 속성을 한 번 더 써요
-    page = await notion.updatePage(page.id, properties);
-  } catch (e) {
-    if (page) throw e;
-    page = await notion.createPage(DS.review, properties);
-  }
-  return toDayReview(page);
-}
-
-class DayReviewMissing extends Error {}
-
-async function patchTodayReview(env: Env, ctx: ExecutionContext, body: Record<string, unknown>) {
-  const props: Record<string, unknown> = {};
+async function patchTodayReview(env: Env, body: Record<string, unknown>) {
+  const cols: Record<string, unknown> = {};
   for (const k of ["keep", "problem", "try"] as const) {
     const v = body[k];
     if (typeof v === "string") {
       if (v.length > 2000) return fail(400, "회고는 칸마다 2,000자 안으로 적어 주세요.");
-      props[P.review[k]] = W.text(v);
+      cols[k] = v;
     }
   }
+  const habits: Record<string, boolean> = {};
   if (body.habits && typeof body.habits === "object") {
     for (const [k, v] of Object.entries(body.habits as Record<string, unknown>)) {
-      if (k in HABITS && typeof v === "boolean") props[HABITS[k as HabitKey]] = W.checkbox(v);
+      if ((HABIT_KEYS as readonly string[]).includes(k) && typeof v === "boolean") {
+        cols[k] = v ? 1 : 0;
+        habits[k] = v;
+      }
     }
   }
-  if (Object.keys(props).length === 0) return fail(400, "바꿀 내용이 없어요.");
-  const snap = await getSnapshot(env, ctx);
-  const notion = makeNotion(env);
-  let review: DayReview;
-  try {
-    review = await ensureTodayReview(env, snap, notion);
-  } catch (e) {
-    if (e instanceof DayReviewMissing) return fail(409, "오늘 회고 페이지를 만드는 중이에요. 잠시 뒤 다시 눌러 주세요.");
-    throw e;
+  if (body.energy !== undefined) {
+    if (!(body.energy === null || (ENERGIES as unknown[]).includes(body.energy))) return fail(400, "에너지는 풀·보통·저전력 중에서 골라 주세요.");
+    cols.energy = body.energy;
   }
-  const updated = toDayReview(await notion.updatePage(review.id, props));
-  const days = snap.days.some((d) => d.id === updated.id) ? snap.days.map((d) => (d.id === updated.id ? updated : d)) : [...snap.days, updated];
-  const tasks = await syncHabitTasks(notion, snap.tasks, (body.habits ?? {}) as Record<string, unknown>, updated.date);
-  await writeSnapshot(env, { ...snap, days, tasks });
-  return json({ review: updated, tasks: tasks.filter((t) => Object.values(HABIT_FOLDERS).includes(t.folderId ?? "") && t.completedAt === updated.date) });
+  if (Object.keys(cols).length === 0) return fail(400, "바꿀 내용이 없어요.");
+  const day = today();
+  await ensureDay(env.DB, day);
+  await updateRow(env.DB, "days", "date", day, cols);
+  const review = toDay((await env.DB.prepare("SELECT * FROM days WHERE date = ?").bind(day).first())!);
+  const tasks = await syncHabitTasks(env.DB, habits, day);
+  return json({ review, tasks });
 }
 
-/** 습관을 체크하면 그 습관 폴더에 오늘 끝낸 할 일을 하나 만들고, 끄면 그 할 일을 휴지통으로 보내요.
- * 노션 티어 수식이 습관 폴더 할 일을 세니까 웹 체크도 티어 점수에 들어가요. 실패해도 체크 자체는 저장돼요. */
-export async function syncHabitTasks(notion: Notion, tasks: Task[], habits: Record<string, unknown>, day: string): Promise<Task[]> {
-  let out = tasks;
+/** 습관을 체크하면 그 습관 폴더에 오늘 끝낸 할 일을 하나 만들고, 끄면 지워요.
+ * 시즌 티어가 습관 폴더 할 일 7개마다 30점을 주니까 체크가 티어에 들어가요. 돌려주는 건 오늘 습관 할 일 전부예요. */
+export async function syncHabitTasks(db: D1Database, habits: Record<string, boolean>, day: string): Promise<Task[]> {
   for (const [k, v] of Object.entries(habits)) {
-    if (!(k in HABIT_FOLDERS) || typeof v !== "boolean") continue;
-    const folderId = HABIT_FOLDERS[k as HabitKey];
-    const mine = out.filter((t) => t.folderId === folderId && t.completedAt === day);
-    try {
-      if (v && mine.length === 0) {
-        const page = await notion.createPage(DS.tasks, {
-          [P.tasks.name]: W.title(`${HABIT_LABEL[k as HabitKey]} ${day}`),
-          [P.tasks.folder]: W.relation([folderId]),
-          [P.tasks.completedAt]: W.date(day),
-          [P.tasks.state]: W.select("완료"),
-        });
-        out = [...out, toTask(page)];
-      } else if (!v && mine.length) {
-        for (const t of mine) await notion.request("PATCH", `/pages/${t.id}`, { in_trash: true });
-        const gone = new Set(mine.map((t) => t.id));
-        out = out.filter((t) => !gone.has(t.id));
-      }
-    } catch {
-      // 체크는 이미 저장됐어요. 점수용 할 일은 다음 체크 때 다시 맞춰요.
+    const folderId = HABIT_FOLDERS[k as keyof typeof HABIT_FOLDERS];
+    if (!folderId) continue;
+    const mine = await db.prepare("SELECT id FROM tasks WHERE folder_id = ? AND completed_at = ?").bind(folderId, day).all();
+    if (v && mine.results.length === 0) {
+      const label = HABIT_LABEL[k as keyof typeof HABIT_LABEL];
+      await insertTask(db, { ...blankTask(`${label} ${day}`, day), state: "완료", completedAt: day, folderId });
+    } else if (!v && mine.results.length) {
+      await db.prepare("DELETE FROM tasks WHERE folder_id = ? AND completed_at = ?").bind(folderId, day).run();
     }
   }
-  return out;
+  const ids = Object.values(HABIT_FOLDERS);
+  const rows = await db
+    .prepare(`SELECT * FROM tasks WHERE completed_at = ? AND folder_id IN (${ids.map(() => "?").join(", ")})`)
+    .bind(day, ...ids)
+    .all();
+  return (rows.results as any[]).map(toTask);
 }
 
 /** 주·달·분기·년 회고 쓰기: 세 줄, 하이라이트, 만족도, 다 썼음 */
-async function patchPeriodReview(env: Env, ctx: ExecutionContext, id: string, body: Record<string, unknown>) {
-  const snap = await getSnapshot(env, ctx);
-  const old = (snap.periods ?? []).find((p) => p.id === id);
+async function patchPeriodReview(env: Env, id: string, body: Record<string, unknown>) {
+  const old = await env.DB.prepare("SELECT id FROM periods WHERE id = ?").bind(id).first();
   if (!old) return fail(404, "이 회고를 찾지 못했어요. 새로고침해 주세요.");
-  const props: Record<string, unknown> = {};
+  const cols: Record<string, unknown> = {};
   for (const k of ["keep", "problem", "try", "highlight"] as const) {
     const v = body[k];
     if (v === undefined) continue;
     if (typeof v !== "string" || v.length > 2000) return fail(400, "회고는 칸마다 2,000자 안으로 적어 주세요.");
-    props[P.review[k]] = W.text(v);
+    cols[k] = v;
   }
   if (body.score !== undefined) {
     const v = body.score;
     if (!(v === null || (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 10))) return fail(400, "만족도는 1~10으로 골라 주세요.");
-    props[P.review.score] = { number: v };
+    cols.score = v;
   }
   if (body.done !== undefined) {
     if (typeof body.done !== "boolean") return fail(400, "다 썼는지 값이 맞지 않아요.");
-    props[P.review.done] = W.checkbox(body.done);
+    cols.done = body.done ? 1 : 0;
   }
-  if (Object.keys(props).length === 0) return fail(400, "바꿀 내용이 없어요.");
-  const updated = toPeriodReview(await makeNotion(env).updatePage(id, props)) ?? old;
-  await writeSnapshot(env, { ...snap, periods: snap.periods.map((p) => (p.id === id ? updated : p)) });
-  return json({ review: updated });
+  if (Object.keys(cols).length === 0) return fail(400, "바꿀 내용이 없어요.");
+  await updateRow(env.DB, "periods", "id", id, cols);
+  return json({ review: toPeriod((await env.DB.prepare("SELECT * FROM periods WHERE id = ?").bind(id).first())!) });
 }
 
-export async function handleApi(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+/** 폴더 만들기·고치기 (노션에서 하던 일) */
+async function folderCols(env: Env, body: Record<string, unknown>, selfId: string | null): Promise<Record<string, unknown> | string> {
+  const cols: Record<string, unknown> = {};
+  if (body.name !== undefined) {
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name || name.length > 100) return "폴더 이름을 100자 안으로 적어 주세요.";
+    cols.name = name;
+  }
+  if (body.goal !== undefined) {
+    if (typeof body.goal !== "string" || body.goal.length > 300) return "목표는 300자 안으로 적어 주세요.";
+    cols.goal = body.goal.trim();
+  }
+  if (body.areaId !== undefined) {
+    if (body.areaId !== null && !(typeof body.areaId === "string" && (await areaExists(env.DB, body.areaId)))) return "분야를 찾지 못했어요.";
+    cols.area_id = body.areaId;
+  }
+  if (body.parentId !== undefined) {
+    if (body.parentId !== null && (body.parentId === selfId || !(typeof body.parentId === "string" && (await folderExists(env.DB, body.parentId))))) return "위 폴더를 찾지 못했어요.";
+    cols.parent_id = body.parentId;
+  }
+  for (const [k, col] of [
+    ["start", "start_date"],
+    ["end", "end_date"],
+  ] as const) {
+    if (body[k] === undefined) continue;
+    if (!(body[k] === null || isDay(body[k]))) return "날짜 형식이 맞지 않아요.";
+    cols[col] = body[k];
+  }
+  if (body.habits !== undefined) {
+    if (typeof body.habits !== "boolean") return "습관 폴더 값이 맞지 않아요.";
+    cols.habits = body.habits ? 1 : 0;
+  }
+  // 기간은 바꾼 값과 이미 있던 값을 합쳐서 확인해요.
+  const old = selfId ? await env.DB.prepare("SELECT start_date, end_date FROM folders WHERE id = ?").bind(selfId).first<any>() : null;
+  const s = (cols.start_date !== undefined ? cols.start_date : old?.start_date) as string | null | undefined;
+  const e = (cols.end_date !== undefined ? cols.end_date : old?.end_date) as string | null | undefined;
+  if (s && e && e < s) return "끝나는 날이 시작하는 날보다 빨라요.";
+  return cols;
+}
+
+async function createFolder(env: Env, body: Record<string, unknown>) {
+  if (typeof body.name !== "string" || !body.name.trim()) return fail(400, "폴더 이름을 적어 주세요.");
+  const cols = await folderCols(env, body, null);
+  if (typeof cols === "string") return fail(400, cols);
+  const f: Folder = {
+    id: newId(),
+    name: cols.name as string,
+    goal: (cols.goal as string) ?? "",
+    areaId: (cols.area_id as string | null) ?? null,
+    parentId: (cols.parent_id as string | null) ?? null,
+    start: (cols.start_date as string | null) ?? null,
+    end: (cols.end_date as string | null) ?? null,
+    habits: cols.habits === 1,
+  };
+  await folderStmt(env.DB, f, today()).run();
+  return json({ folder: f }, 201);
+}
+
+async function patchFolder(env: Env, id: string, body: Record<string, unknown>) {
+  if (!(await folderExists(env.DB, id))) return fail(404, "이 폴더를 찾지 못했어요. 새로고침해 주세요.");
+  const cols = await folderCols(env, body, id);
+  if (typeof cols === "string") return fail(400, cols);
+  if (Object.keys(cols).length === 0) return fail(400, "바꿀 내용이 없어요.");
+  await updateRow(env.DB, "folders", "id", id, cols);
+  return json({ folder: toFolder((await env.DB.prepare("SELECT * FROM folders WHERE id = ?").bind(id).first())!) });
+}
+
+// ── 백업 받기·가져오기 ──
+export const BACKUP_KIND = "hangeoreum-backup";
+
+async function exportAll(env: Env) {
+  const all = (sql: string) => env.DB.prepare(sql);
+  const [areas, folders, tasks, memos, days, periods, uploads, history] = await env.DB.batch([
+    all("SELECT * FROM areas ORDER BY sort, name"),
+    all("SELECT * FROM folders ORDER BY created_at"),
+    all("SELECT * FROM tasks ORDER BY created_at"),
+    all("SELECT * FROM memos ORDER BY created_at"),
+    all("SELECT * FROM days ORDER BY date"),
+    all("SELECT * FROM periods ORDER BY start_date"),
+    all("SELECT * FROM uploads ORDER BY date"),
+    all("SELECT data FROM history ORDER BY date"),
+  ]);
+  const day = today();
+  const body = {
+    kind: BACKUP_KIND,
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    areas: (areas.results as any[]).map((r, i) => ({ id: r.id, name: r.name, sort: r.sort ?? i })),
+    folders: (folders.results as any[]).map((r) => ({ ...toFolder(r), createdAt: r.created_at })),
+    tasks: (tasks.results as any[]).map(toTask),
+    memos: (memos.results as any[]).map((r) => ({ ...toMemo(r), done: r.done === 1 })),
+    days: (days.results as any[]).map(toDay),
+    periods: (periods.results as any[]).map(toPeriod),
+    uploads: (uploads.results as any[]).map((r) => ({ id: r.id, date: r.date, areaIds: JSON.parse(r.area_ids || "[]") })),
+    history: (history.results as any[]).map((r) => JSON.parse(r.data)),
+  };
+  return json(body, 200, { "Content-Disposition": `attachment; filename="hangeoreum-backup-${day}.json"` });
+}
+
+const str = (v: unknown, max = 2000) => (typeof v === "string" ? v.slice(0, max) : "");
+const strOrNull = (v: unknown, max = 200) => (typeof v === "string" && v ? v.slice(0, max) : null);
+const dayOrNull = (v: unknown) => (isDay(v) ? v : null);
+const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+const IMPORT_LIMIT = 20000;
+
+/** 백업이나 노션에서 옮긴 파일을 넣어요. 이미 데이터가 있으면 replace=true 일 때만 지우고 넣어요. */
+async function importAll(env: Env, body: Record<string, unknown>) {
+  if (body.kind !== BACKUP_KIND) return fail(400, "한 걸음 백업 파일이 아니에요.");
+  const total = ["areas", "folders", "tasks", "memos", "days", "periods", "uploads", "history"].reduce((s, k) => s + arr(body[k]).length, 0);
+  if (total === 0) return fail(400, "파일에 넣을 내용이 없어요.");
+  if (total > IMPORT_LIMIT) return fail(400, "한 번에 넣기엔 파일이 너무 커요.");
+  const existing = await env.DB.prepare("SELECT (SELECT count(*) FROM tasks) + (SELECT count(*) FROM folders) AS n").first<{ n: number }>();
+  if ((existing?.n ?? 0) > 0 && body.replace !== true) return fail(409, "이미 데이터가 있어요. 지금 데이터를 지우고 넣으려면 덮어쓰기를 골라 주세요.");
+
+  const db = env.DB;
+  const stmts: D1PreparedStatement[] = [];
+  if (body.replace === true) for (const t of ["areas", "folders", "tasks", "memos", "days", "periods", "uploads", "history"]) stmts.push(db.prepare(`DELETE FROM ${t}`));
+  for (const [i, a] of arr(body.areas).entries()) {
+    if (typeof a?.id !== "string" || typeof a?.name !== "string") continue;
+    stmts.push(db.prepare("INSERT OR REPLACE INTO areas (id, name, sort) VALUES (?, ?, ?)").bind(a.id, str(a.name, 100), Number.isInteger(a.sort) ? a.sort : i));
+  }
+  for (const f of arr(body.folders)) {
+    if (typeof f?.id !== "string" || typeof f?.name !== "string") continue;
+    stmts.push(
+      folderStmt(
+        db,
+        { id: f.id, name: str(f.name, 100), goal: str(f.goal, 300), areaId: strOrNull(f.areaId), parentId: strOrNull(f.parentId), start: dayOrNull(f.start), end: dayOrNull(f.end), habits: f.habits === true },
+        dayOrNull(f.createdAt) ?? today(),
+      ),
+    );
+  }
+  for (const t of arr(body.tasks)) {
+    if (typeof t?.id !== "string") continue;
+    stmts.push(
+      taskStmt(db, {
+        id: t.id,
+        name: str(t.name, 200),
+        createdAt: dayOrNull(t.createdAt) ?? today(),
+        state: isState(t.state) ? t.state : null,
+        now: t.now === true,
+        deadline: dayOrNull(t.deadline),
+        firstDeadline: dayOrNull(t.firstDeadline),
+        completedAt: dayOrNull(t.completedAt),
+        size: isSize(t.size) ? t.size : null,
+        folderId: strOrNull(t.folderId),
+        areaId: strOrNull(t.areaId),
+        parentId: strOrNull(t.parentId),
+      }),
+    );
+  }
+  for (const m of arr(body.memos)) {
+    if (typeof m?.id !== "string" || typeof m?.name !== "string") continue;
+    stmts.push(
+      db
+        .prepare("INSERT OR REPLACE INTO memos (id, name, type, created_at, folder_id, done) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(m.id, str(m.name, 200), strOrNull(m.type, 50), dayOrNull(m.createdAt) ?? today(), strOrNull(m.folderId), m.done === true ? 1 : 0),
+    );
+  }
+  for (const d of arr(body.days)) {
+    if (!isDay(d?.date)) continue;
+    const habits = Object.fromEntries(HABIT_KEYS.map((k) => [k, d.habits?.[k] === true])) as DayReview["habits"];
+    stmts.push(
+      dayStmt(db, {
+        id: typeof d.id === "string" ? d.id : newId(),
+        date: d.date,
+        keep: str(d.keep),
+        problem: str(d.problem),
+        try: str(d.try),
+        habits,
+        energy: (ENERGIES as unknown[]).includes(d.energy) ? d.energy : null,
+      }),
+    );
+  }
+  for (const p of arr(body.periods)) {
+    if (typeof p?.id !== "string" || !["week", "month", "quarter", "year"].includes(p.kind) || !isDay(p.start) || !isDay(p.end)) continue;
+    const pr: PeriodReview = {
+      id: p.id,
+      kind: p.kind,
+      name: str(p.name, 100),
+      start: p.start,
+      end: p.end,
+      keep: str(p.keep),
+      problem: str(p.problem),
+      try: str(p.try),
+      highlight: str(p.highlight),
+      score: Number.isInteger(p.score) ? p.score : null,
+      done: p.done === true,
+      tier: str(p.tier, 4000),
+    };
+    // 같은 기간 줄이 이미 있으면(오늘 화면을 먼저 연 경우) 옮겨 온 줄로 바꿔요.
+    stmts.push(db.prepare("DELETE FROM periods WHERE kind = ? AND start_date = ? AND id <> ?").bind(pr.kind, pr.start, pr.id));
+    stmts.push(periodStmt(db, pr));
+  }
+  for (const u of arr(body.uploads)) {
+    if (typeof u?.id !== "string" || !isDay(u.date)) continue;
+    stmts.push(db.prepare("INSERT OR REPLACE INTO uploads (id, date, area_ids) VALUES (?, ?, ?)").bind(u.id, u.date, JSON.stringify(arr(u.areaIds).filter((x) => typeof x === "string"))));
+  }
+  for (const h of arr(body.history)) {
+    if (!isDay(h?.date)) continue;
+    stmts.push(db.prepare("INSERT OR REPLACE INTO history (date, data) VALUES (?, ?)").bind(h.date, JSON.stringify(h)));
+  }
+  // D1 batch 는 한 묶음이 한 번에 들어가요. 너무 길면 나눠서 넣어요.
+  for (let i = 0; i < stmts.length; i += 200) await db.batch(stmts.slice(i, i + 200));
+  const counts = { folders: arr(body.folders).length, tasks: arr(body.tasks).length, days: arr(body.days).length, periods: arr(body.periods).length, memos: arr(body.memos).length };
+  return json({ ok: true, counts }, 201);
+}
+
+const ID = "([0-9a-f-]{32,36})";
+
+export async function handleApi(req: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
   const auth = await verifyAccess(req, env);
   if (!auth.ok) return fail(auth.reason === "not_configured" ? 503 : 403, "들어올 수 없어요.");
+  if (!env.DB) return fail(503, "D1 데이터베이스가 아직 연결되지 않았어요.");
+  try {
+    await ensureSchema(env.DB);
+  } catch {
+    return fail(503, "D1 표를 준비하지 못했어요. 잠시 뒤 다시 열어 주세요.");
+  }
 
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "");
   const method = req.method.toUpperCase();
   const writing = method !== "GET" && method !== "HEAD";
   if (writing && !sameOrigin(req)) return fail(403, "들어올 수 없어요.");
+  const m = (re: string) => path.match(new RegExp(`^${re}$`, "i"));
 
   try {
     if (method === "GET" && path === "/api/health") return json({ ok: true, email: auth.email });
-    if (method === "GET" && path === "/api/snapshot") {
-      const s = await getSnapshot(env, ctx);
-      return json(s, 200, { "X-Snapshot-Age": String(Math.round((Date.now() - Date.parse(s.builtAt)) / 1000)) });
-    }
+    if (method === "GET" && path === "/api/snapshot") return json(await loadSnapshot(env.DB));
+    if (method === "GET" && path === "/api/export") return await exportAll(env);
     if (writing) {
-      if (method === "POST" && path === "/api/refresh") return json(await refresh(env));
+      if (method === "POST" && path === "/api/refresh") return json(await loadSnapshot(env.DB));
       const body = await readBody(req);
       if (!body) return fail(400, "요청 형식이 맞지 않아요.");
-      const task = path.match(/^\/api\/tasks\/([0-9a-f-]{32,36})$/i);
-      if (method === "PATCH" && task) return await patchTask(env, ctx, task[1], body);
-      if (method === "POST" && path === "/api/tasks") return await createTask(env, ctx, body);
-      if (method === "POST" && path === "/api/capture/classify") return await classifyCapture(env, ctx, body);
-      if (method === "POST" && path === "/api/capture/commit") return await commitCapture(env, ctx, body);
-      const memo = path.match(/^\/api\/memos\/([0-9a-f-]{32,36})$/i);
-      if (method === "PATCH" && memo) return await patchMemo(env, ctx, memo[1], body);
-      if (method === "PATCH" && path === "/api/review/today") return await patchTodayReview(env, ctx, body);
-      const rv = path.match(/^\/api\/reviews\/([0-9a-f-]{32,36})$/i);
-      if (method === "PATCH" && rv) return await patchPeriodReview(env, ctx, rv[1], body);
+      let k: RegExpMatchArray | null;
+      if (method === "PATCH" && (k = m(`/api/tasks/${ID}`))) return await patchTask(env, k[1], body);
+      if (method === "POST" && path === "/api/tasks") return await createTask(env, body);
+      if (method === "POST" && path === "/api/capture/classify") return await classifyCapture(env, body);
+      if (method === "POST" && path === "/api/capture/commit") return await commitCapture(env, body);
+      if (method === "PATCH" && (k = m(`/api/memos/${ID}`))) return await patchMemo(env, k[1], body);
+      if (method === "PATCH" && path === "/api/review/today") return await patchTodayReview(env, body);
+      if (method === "PATCH" && (k = m(`/api/reviews/${ID}`))) return await patchPeriodReview(env, k[1], body);
+      if (method === "POST" && path === "/api/folders") return await createFolder(env, body);
+      if (method === "PATCH" && (k = m(`/api/folders/${ID}`))) return await patchFolder(env, k[1], body);
+      if (method === "POST" && path === "/api/import") return await importAll(env, body);
     }
     return fail(404, "없는 주소예요.");
-  } catch (e) {
-    if (e instanceof NotionError) {
-      const msg = e.status === 429 ? "노션이 잠깐 바빠요. 조금 뒤에 다시 해 주세요." : "노션에 저장하지 못했어요. 다시 시도해 주세요.";
-      return fail(502, msg);
-    }
-    return fail(500, "잠깐 문제가 생겼어요. 다시 시도해 주세요.");
+  } catch {
+    return fail(500, "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
   }
 }

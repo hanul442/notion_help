@@ -1,10 +1,37 @@
 // 주·달·분기·년 회고 쓰기
 import { useEffect, useState } from "react";
-import { isDone } from "../../shared/analytics";
+import { energyDays, isDone } from "../../shared/analytics";
+import { Bars } from "./charts";
 import type { PeriodKind, PeriodReview, Snapshot } from "../../shared/types";
 import { HABIT_KEYS } from "../../shared/types";
 import type { Store } from "./store";
-import { fmtDay, notionUrl } from "./ui";
+import { fmtDay, wd } from "./ui";
+
+export const ENERGY_COLOR = { 풀: "var(--accent)", 보통: "var(--sage)", 저전력: "var(--faint)", 없음: "var(--line-2)" } as const;
+
+/** 날마다 끝낸 일 막대, 색은 그날 에너지 */
+export function EnergyBars({ snap, start, end }: { snap: Snapshot; start: string; end: string }) {
+  const rows = energyDays(snap.days, snap.tasks, start, end < snap.today ? end : snap.today);
+  if (!rows.length) return null;
+  const keys = ["풀", "보통", "저전력", "없음"] as const;
+  const lows = rows.filter((r) => r.energy === "저전력");
+  const avg = (xs: typeof rows) => (xs.length ? Math.round((xs.reduce((s, r) => s + r.done, 0) / xs.length) * 10) / 10 : null);
+  const lowAvg = avg(lows);
+  const otherAvg = avg(rows.filter((r) => r.energy && r.energy !== "저전력"));
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <Bars
+        labels={rows.map((r) => (rows.length <= 7 ? wd(r.day) : fmtDay(r.day)))}
+        stacks={keys.map((k) => ({ label: k === "없음" ? "에너지 안 고름" : k, color: ENERGY_COLOR[k], values: rows.map((r) => ((r.energy ?? "없음") === k ? r.done : 0)) }))}
+        height={120}
+      />
+      <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+        막대는 그날 끝낸 일, 색은 그날 고른 에너지예요.
+        {lowAvg !== null && otherAvg !== null && ` 저전력 날은 평균 ${lowAvg}개, 다른 날은 ${otherAvg}개 끝냈어요.`}
+      </div>
+    </div>
+  );
+}
 
 const KIND_LABEL: Record<PeriodKind, string> = { week: "주간", month: "월간", quarter: "분기", year: "연간" };
 const KINDS: PeriodKind[] = ["week", "month", "quarter", "year"];
@@ -59,7 +86,7 @@ export function PeriodReviewCard({ snap, store }: { snap: Snapshot; store: Store
         ))}
       </div>
       {!cur ? (
-        <div className="empty">{KIND_LABEL[kind]} 회고 페이지가 아직 없어요. 노션 review-sync 가 자정에 만들어요.</div>
+        <div className="empty">{KIND_LABEL[kind]} 회고가 아직 없어요. 새로고침하면 이번 기간 회고가 생겨요.</div>
       ) : (
         <>
           <div className="field">
@@ -94,6 +121,7 @@ export function PeriodReviewCard({ snap, store }: { snap: Snapshot; store: Store
               </div>
             </div>
           )}
+          {(cur.kind === "week" || cur.kind === "month") && <EnergyBars snap={snap} start={cur.start} end={cur.end} />}
           {cur.tier && (
             <div className="muted" style={{ fontSize: 12, whiteSpace: "pre-wrap", marginBottom: 10 }}>
               {cur.tier}
@@ -119,9 +147,6 @@ export function PeriodReviewCard({ snap, store }: { snap: Snapshot; store: Store
             <button className={`btn${cur.done ? "" : " primary"}`} onClick={() => (store.savePeriod(cur.id, { done: !cur.done }), flash())}>
               {cur.done ? "다 쓴 표시 지우기" : "다 썼어요"}
             </button>
-            <a className="btn ghost" href={notionUrl(cur.id)} target="_blank" rel="noreferrer">
-              노션에서 열기
-            </a>
           </div>
         </>
       )}
