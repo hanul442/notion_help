@@ -68,14 +68,36 @@ function Water({ level, tone = "sage" }: { level: number; tone?: "sage" | "deep"
   );
 }
 
-/** 색이 번지는 구슬 (레퍼런스: 흐린 그라데이션 포스터 구).
- *  레퍼런스 사진에서 뽑은 색: 왼쪽 아래 짙은 파랑·보라 → 오른쪽 위 옅은 라벤더.
- *  가장자리는 선 없이 흐리게 번지고, 왼쪽 아래엔 분홍빛, 오른쪽 위엔 옅은 초록빛이 살짝 번져요. */
-export function Aura({ thinking = false, small = false }: { thinking?: boolean; small?: boolean }) {
+/** 색이 번지는 구슬 여섯 가지 (레퍼런스: 흐린 그라데이션 포스터 구 6장, 색은 사진에서 뽑음).
+ *  공통: 아주 흐린 가장자리, 바깥으로 번지는 빛, 둘레의 무지갯빛 테, 물감처럼 섞인 두세 색.
+ *  상황마다 바뀌고, 바뀔 땐 1.2초 동안 부드럽게 넘어가요. */
+export type Mood = "calm" | "full" | "low" | "think" | "focus" | "done";
+export const MOODS: { id: Mood; label: string }[] = [
+  { id: "calm", label: "기본" },
+  { id: "full", label: "에너지 풀" },
+  { id: "low", label: "저전력" },
+  { id: "think", label: "AI 생각 중" },
+  { id: "focus", label: "집중 타이머" },
+  { id: "done", label: "오늘 다 끝냄" },
+];
+/** 어떤 구슬을 보일지: 집중 중 > AI 생각 중 > 오늘 다 끝냄 > 에너지(풀·저전력) > 기본. */
+export function pickMood(o: { running: boolean; thinking: boolean; allDone: boolean; energy: string | null }): Mood {
+  if (o.running) return "focus";
+  if (o.thinking) return "think";
+  if (o.allDone) return "done";
+  if (o.energy === "풀") return "full";
+  if (o.energy === "저전력") return "low";
+  return "calm";
+}
+export function Aura({ mood = "calm", small = false }: { mood?: Mood; small?: boolean }) {
   return (
-    <span className={`aura-wrap${thinking ? " thinking" : ""}${small ? " small" : ""}`} aria-hidden="true">
-      <span className="aura-halo" />
-      <span className="aura" />
+    <span className={`aura-wrap${small ? " small" : ""}`} aria-hidden="true">
+      {MOODS.map((m) => (
+        <span key={m.id} className={`aura-layer m-${m.id}${m.id === mood ? " on" : ""}`}>
+          <span className="aura-halo" />
+          <span className="aura" />
+        </span>
+      ))}
     </span>
   );
 }
@@ -96,6 +118,11 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
   const [now, setNow] = useState(() => Date.now());
   const [picking, setPicking] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [thinking, setThinking] = useState(false);
+  const [peek, setPeek] = useState<Mood | null>(null);
+  const [gallery, setGallery] = useState(false);
+  const todayEnergy = snap.days.find((d) => d.date === snap.today)?.energy ?? null;
+  const mood: Mood = peek ?? pickMood({ running: !!run, thinking, allDone: planned > 0 && done >= planned, energy: todayEnergy });
   const [look, setLookState] = useState<Look>(() => (ls.get(LOOK) === "aura" ? "aura" : "water"));
   const setLook = (l: Look) => {
     setLookState(l);
@@ -155,7 +182,7 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
   const focusToday = (snap.focus ?? []).filter((f) => f.date === snap.today).reduce((s, f) => s + f.minutes, 0);
 
   return (
-    <section className={`orb-wrap${run ? " running" : ""} look-${look}`} aria-label={run ? "집중 타이머" : "오늘 진행률"}>
+    <section className={`orb-wrap${run ? " running" : ""} look-${look} mood-${mood}`} aria-label={run ? "집중 타이머" : "오늘 진행률"}>
       {run ? (
         <span className="pill ink orb-cta">
           <Icon name="timer" size={15} /> {run.pausedAt ? "잠깐 멈춤" : "집중하는 중"}
@@ -175,7 +202,7 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
         onClick={() => (run ? pause() : look === "aura" ? setAsking(true) : setPicking(true))}
         aria-label={run ? (run.pausedAt ? "다시 시작" : "잠깐 멈추기") : look === "aura" ? `오늘 ${Math.round(pct * 100)}%, 눌러서 AI에게 묻기` : `오늘 ${Math.round(pct * 100)}%, 눌러서 집중 시작`}
       >
-        {look === "aura" ? <Aura thinking={!!run && !run.pausedAt} /> : <Water level={run ? Math.min(1, elapsed / total) : pct} tone={run ? "deep" : "sage"} />}
+        {look === "aura" ? <Aura mood={mood} /> : <Water level={run ? Math.min(1, elapsed / total) : pct} tone={run ? "deep" : "sage"} />}
         <span className="orb-text">
           {run ? (
             <>
@@ -221,7 +248,23 @@ export function Orb({ snap, store, done, planned }: { snap: Snapshot; store: Sto
       </div>
       {!run && <span className="orb-foot">{finished ?? (focusToday > 0 ? `오늘 집중 ${focusToday}분` : look === "aura" ? "구슬을 누르면 AI가 플래너를 보고 답해요" : "원을 누르면 25분 집중 타이머가 돼요")}</span>}
       {picking && <FocusPicker snap={snap} onPick={start} onClose={() => setPicking(false)} />}
-      {asking && <AskSheet store={store} onClose={() => setAsking(false)} />}
+      {!run && look === "aura" && (
+        <button className="btn ghost small aura-gallery-toggle" onClick={() => (setGallery(!gallery), setPeek(null))} aria-expanded={gallery}>
+          {gallery ? "구슬 여섯 가지 닫기" : "구슬 여섯 가지 보기"}
+        </button>
+      )}
+      {!run && look === "aura" && gallery && (
+        <div className="aura-gallery" role="radiogroup" aria-label="구슬 미리 보기">
+          {MOODS.map((m) => (
+            <button key={m.id} role="radio" aria-checked={mood === m.id} className={`aura-pick${mood === m.id ? " on" : ""}`} onClick={() => setPeek(peek === m.id ? null : m.id)}>
+              <Aura mood={m.id} small />
+              <span>{m.label}</span>
+            </button>
+          ))}
+          <p className="muted small">누르면 큰 구슬로 잠깐 바꿔 봐요. 평소엔 상황에 따라 저절로 바뀌어요.</p>
+        </div>
+      )}
+      {asking && <AskSheet store={store} mood={mood} onBusy={setThinking} onClose={() => (setAsking(false), setThinking(false))} />}
     </section>
   );
 }
@@ -260,7 +303,7 @@ const QUICK: { mode: "today" | "week" | "split"; label: string }[] = [
 ];
 
 /** AI에게 묻기: 빠른 질문 셋 또는 직접 적기. 답은 읽기만 하고 아무것도 바꾸지 않아요. */
-function AskSheet({ store, onClose }: { store: Store; onClose: () => void }) {
+function AskSheet({ store, mood, onBusy, onClose }: { store: Store; mood: Mood; onBusy: (b: boolean) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   const [mode, setMode] = useState<"today" | "week" | "split" | "free">("free");
   const [busy, setBusy] = useState(false);
@@ -274,15 +317,17 @@ function AskSheet({ store, onClose }: { store: Store; onClose: () => void }) {
     }
     setMode(m);
     setBusy(true);
+    onBusy(true);
     setAnswer(null);
     const r = await store.askAi(m, question.trim());
     setBusy(false);
+    onBusy(false);
     setAnswer(r.ok ? { text: r.answer, error: false } : { text: r.error, error: true });
   };
   return (
     <Sheet title="AI에게 묻기" onClose={onClose}>
       <div className="ask-head">
-        <Aura thinking={busy} small />
+        <Aura mood={busy ? "think" : mood} small />
         <p className="muted">{busy ? "플래너를 읽고 생각하는 중이에요…" : "할 일·습관·지난 7일을 보고 짧게 답해요. 아무것도 바꾸지 않아요."}</p>
       </div>
       <div className="chips" style={{ marginBottom: 12 }}>
