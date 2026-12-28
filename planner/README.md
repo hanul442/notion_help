@@ -169,7 +169,7 @@ npm run typecheck
 npm run build:demo               # 예시 데이터로 도는 미리보기 (dist-demo/)
 ```
 
-`.dev.vars` 의 `DEV_SKIP_ACCESS=1` 은 로컬에서만 잠금을 건너뛰어요. 배포된 Worker에는 넣지 마세요. `wrangler dev` 는 로컬 D1 을 따로 만들어 쓰고, 진짜 D1은 건드리지 않아요.
+`.dev.vars` 의 `DEV_SKIP_ACCESS=1` 은 로컬에서 잠금을 건너뛰어요. 배포된 Worker에 비밀값 `DEV_SKIP_ACCESS` = `1` 을 넣으면 잠금 없이 누구나 열 수 있어요(주소를 아는 사람은 보고 고칠 수 있어요). 다시 잠그려면 이 비밀값을 지우고 Access 설정을 넣어요. `wrangler dev` 는 로컬 D1 을 따로 만들어 쓰고, 진짜 D1은 건드리지 않아요.
 
 ## 무료 한도
 

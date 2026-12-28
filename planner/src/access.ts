@@ -37,12 +37,18 @@ export function resetAccessCache() {
   certCache = null;
 }
 
+/** 잠금 없이 열어 두기 스위치. 대시보드에 넣을 때 따옴표·공백·줄바꿈이 섞여도 "1"·"true"면 켜져요. */
+export function skipAccess(v: string | undefined): boolean {
+  const t = String(v ?? "").trim().replace(/^["']+|["']+$/g, "").trim().toLowerCase();
+  return t === "1" || t === "true" || t === "yes" || t === "on";
+}
+
 export async function verifyAccess(
   req: Request,
   env: Env,
   deps: { fetch?: typeof fetch; now?: () => number } = {},
 ): Promise<AccessResult> {
-  if (env.DEV_SKIP_ACCESS === "1") return { ok: true, email: "dev@local" };
+  if (skipAccess(env.DEV_SKIP_ACCESS)) return { ok: true, email: "dev@local" };
   const team = (env.ACCESS_TEAM_DOMAIN ?? "").trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
   const aud = (env.ACCESS_AUD ?? "").trim();
   const allowed = (env.ALLOWED_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);

@@ -62,3 +62,11 @@ describe("Access 로그인 표 확인", () => {
     expect((await check(forged)).reason).toBe("bad_signature");
   });
 });
+
+import { skipAccess } from "../src/access";
+describe("열어 두기 스위치", () => {
+  it("대시보드에 넣은 값이 조금 달라도 켜져요", () => {
+    for (const v of ["1", " 1", "1\n", '"1"', "'1'", "true", "TRUE", "on"]) expect(skipAccess(v)).toBe(true);
+    for (const v of [undefined, "", "0", "false", "no", "2"]) expect(skipAccess(v)).toBe(false);
+  });
+});
