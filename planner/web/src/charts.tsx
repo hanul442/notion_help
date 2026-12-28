@@ -136,6 +136,9 @@ export function Bars({
   const max = fixedMax ?? Math.max(1, ...totals);
   const bw = (W - pad.l - pad.r) / n;
   const h = (v: number) => (v / max) * (H - pad.t - pad.b);
+  // 막대가 많으면 아래 이름은 건너뛰며, 위 숫자는 막대가 넓을 때만 (글자끼리 겹치지 않게)
+  const every = Math.max(1, Math.ceil(n / 8));
+  const showTotals = bw >= 18;
   return (
     <div>
       <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={labels.map((l, i) => `${l} ${Math.round(totals[i])}${unit}`).join(", ")}>
@@ -157,14 +160,16 @@ export function Bars({
                 acc += hh;
                 return v > 0 ? <rect key={st.label} className="grow" style={{ animationDelay: `${i * 35}ms` }} x={r1(cx)} y={r1(yy)} width={r1(w)} height={r1(Math.max(hh, 1))} rx="2" fill={st.color} /> : null;
               })}
-              {totals[i] > 0 && (
+              {totals[i] > 0 && (showTotals || highlight === i) && (
                 <text x={cx + w / 2} y={H - pad.b - acc - 3} textAnchor="middle" style={{ fill: "var(--text)" }}>
                   {Math.round(totals[i])}
                 </text>
               )}
-              <text x={cx + w / 2} y={H - 4} textAnchor="middle">
-                {l}
-              </text>
+              {(i % every === 0 || i === n - 1) && (
+                <text x={cx + w / 2} y={H - 4} textAnchor="middle">
+                  {l}
+                </text>
+              )}
             </g>
           );
         })}

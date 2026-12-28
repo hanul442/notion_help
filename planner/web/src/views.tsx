@@ -70,6 +70,7 @@ export function RingView({ snap, onArea }: { snap: Snapshot; onArea: (areaId: st
   const pct = all.length ? Math.round((done / all.length) * 100) : 0;
 
   // 천천히 돌아요 (2분에 한 바퀴). 화면이 안 보이거나 움직임 줄이기면 멈춰요.
+  const [boxRef, boxW] = useWidth<HTMLDivElement>();
   const [spin, setSpin] = useState(0);
   const [hold, setHold] = useState(false);
   useEffect(() => {
@@ -88,7 +89,9 @@ export function RingView({ snap, onArea }: { snap: Snapshot; onArea: (areaId: st
     return () => cancelAnimationFrame(raf);
   }, [hold]);
 
-  const W = 400, H = 300, cx = 200, cy = 158, rx = 168, ry = 70;
+  // 좁은 화면(폴드 바깥·폰)에선 그림 폭을 줄여서 이름표 글자가 작아지지 않게 해요.
+  const small = boxW < 420;
+  const W = small ? 320 : 400, H = 300, cx = W / 2, cy = 158, rx = small ? 134 : 168, ry = small ? 64 : 70;
   // 분야마다 할 일 수에 비례한 각도 (적어도 18°)
   const minShare = (18 / 360) * all.length;
   const weights = groups.map((g) => Math.max(g.tasks.length, minShare));
@@ -135,7 +138,7 @@ export function RingView({ snap, onArea }: { snap: Snapshot; onArea: (areaId: st
   };
 
   return (
-    <div className="ringview" onPointerEnter={() => setHold(false)}>
+    <div className="ringview" ref={boxRef} onPointerEnter={() => setHold(false)}>
       <svg viewBox={`0 0 ${W} ${H}`} className="ring-svg" role="img" aria-label={`전체 진행률 ${pct}%, 분야 ${groups.length}개, 할 일 ${all.length}개`}>
         <defs>
           <radialGradient id="globe" cx="0.38" cy="0.32" r="0.75">
@@ -256,12 +259,12 @@ export function NodeView({ snap, areaId, setArea, onOpen }: { snap: Snapshot; ar
   place(null, 0, null, new Set());
 
   const maxDepth = Math.max(...nodes.map((n) => n.depth));
-  const PAD = narrow ? 12 : 16, CH = narrow ? 80 : 86;
+  const PAD = narrow ? 12 : 16, CH = narrow ? 92 : 96;
   // 넓을 때: 왼쪽 → 오른쪽. 좁을 때: 분야를 맨 위에 두고, 폴더를 한 줄씩 들여 써서 아래로.
   const rowOf = new Map(pre.map((id, i) => [id, i]));
   const IND = 28, LEFT = 50; // 폰: 분야 원에서 내려오는 줄 오른쪽에 카드를 둬요
   const CW = narrow ? Math.max(170, boxW - 8 - PAD * 2 - LEFT - (maxDepth - 1) * IND) : 172;
-  const COL = 210, ROW = narrow ? 94 : 108;
+  const COL = 210, ROW = narrow ? 106 : 116;
   const width = narrow ? boxW - 8 : PAD * 2 + maxDepth * COL + CW;
   const height = narrow ? PAD * 2 + 64 + 18 + (rowOf.size) * ROW : Math.max(PAD * 2 + row * ROW - (ROW - CH), 160);
   const at = (n: Node) =>
@@ -282,6 +285,7 @@ export function NodeView({ snap, areaId, setArea, onOpen }: { snap: Snapshot; ar
           </button>
         ))}
       </div>
+      <p className="hint">카드를 누르면 작은 창이 떠요. 열기를 누르면 폴더 안으로 들어가요.</p>
       <div className="canvas" ref={boxRef} onClick={() => setPeek(null)}>
         <div className="canvas-inner" style={{ width, height }} key={area.id}>
           <svg className="links" width={width} height={height} aria-hidden="true">
@@ -365,7 +369,6 @@ export function NodeView({ snap, areaId, setArea, onOpen }: { snap: Snapshot; ar
       </div>
       {/* 폰에선 작은 창을 화면 아래에 띄워요 (카드 위를 가리거나 잘리지 않게). */}
       {peekNode?.folder && narrow && <Peek snap={snap} folder={peekNode.folder} p={progress.get(peekNode.folder.id)} style={{}} docked onOpen={() => onOpen(peekNode.folder!.id)} wide={false} />}
-      <p className="hint">카드를 누르면 작은 창이 떠요. 열기를 누르면 폴더 안으로 들어가요.</p>
     </div>
   );
 }
