@@ -22,7 +22,7 @@
       "binding": "DB",
       "database_name": "hangeoreum-db",
       // 대시보드에서 D1을 만든 뒤 나오는 Database ID 로 바꿔 주세요.
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "ff879df2-cde5-424c-a500-07f3928d62b1"
     }
   ]
   // 크론은 안 써요: 무료 요금제는 계정 전체에 크론이 5개까지라 다른 Worker가 이미 다 쓰고 있어요.
