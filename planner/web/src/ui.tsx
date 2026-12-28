@@ -422,3 +422,19 @@ export function CaptureSheet({ snap, store, onClose }: { snap: Snapshot; store: 
     </Sheet>
   );
 }
+
+/** 접어 두는 카드. 제목을 누르면 펼쳐져요. */
+export function Fold({ title, sub, children, open = false }: { title: string; sub?: string; children: ReactNode; open?: boolean }) {
+  return (
+    <details className="card fold" open={open}>
+      <summary>
+        <span className="fold-t">{title}</span>
+        {sub && <small>{sub}</small>}
+        <span className="fold-chev" aria-hidden="true">
+          ⌄
+        </span>
+      </summary>
+      <div className="fold-body">{children}</div>
+    </details>
+  );
+}

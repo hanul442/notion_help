@@ -36,7 +36,10 @@ export function Projects({ snap, store, openTask }: ScreenProps) {
     const p = progress.get(f.id)!;
     const all = tasksIn(snap.folders, snap.tasks, f.id);
     const open = all.filter(isOpen).sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
-    const done = all.filter(isDone).sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? "")).slice(0, 8);
+    const done = all
+      .filter(isDone)
+      .sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""))
+      .slice(0, 8);
     const bu = burnUp(f, all, snap.today);
     const ids = new Set(subtreeIds(snap.folders, f.id));
     const memos = snap.memos.filter((m) => m.folderId && ids.has(m.folderId));
@@ -47,58 +50,89 @@ export function Projects({ snap, store, openTask }: ScreenProps) {
           <Icon name="back" size={16} /> 프로젝트
         </button>
         <div className="grid two">
-          <div className="card">
-            <div className="muted" style={{ fontSize: 12 }}>{areaName(f.areaId)}</div>
-            <h2 className="title-lg">{f.name}</h2>
-            {f.goal && <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{f.goal}</div>}
-            <div className="bignum">
-              <span className="digit pct">
-                {p.pct === null ? "–" : <CountUp value={Math.round(p.pct * 100)} />}
-                <small>%</small>
-              </span>
+          {/* 홈처럼 세이지 패널에 큰 숫자와 계획 대비 선 */}
+          <div className="panel folder-hero">
+            <div className="hero-k">{areaName(f.areaId)}</div>
+            <h2 className="hero-name">{f.name}</h2>
+            {f.goal && <div className="hero-goal">{f.goal}</div>}
+            <div className="hero-num digit">
+              {p.pct === null ? "–" : <CountUp value={Math.round(p.pct * 100)} />}
+              <small>%</small>
             </div>
-            <div className="bar" style={{ margin: "10px 0 6px" }}>
+            <div className="bar on-panel">
               <i style={{ width: `${(p.pct ?? 0) * 100}%` }} />
-              {p.planned !== null && <b style={{ left: `${p.planned * 100}%` }} />}
+              {p.planned !== null && <b style={{ left: `${p.planned * 100}%` }} title="오늘까지 계획" />}
             </div>
-            <div className="muted" style={{ fontSize: 13 }}>
-              {p.done}/{p.total} 끝냄{f.end ? ` · 마감 ${fmtDay(f.end)}` : ""}
-              {p.behind && p.planned !== null && <span className="warn"> · 계획보다 {Math.round((p.planned - (p.pct ?? 0)) * 100)}% 늦음</span>}
+            <div className="panel-stats" style={{ marginTop: 16 }}>
+              <div>
+                <span>끝냄</span>
+                <b>
+                  {p.done}
+                  <small>/{p.total}</small>
+                </b>
+              </div>
+              <div>
+                <span>마감</span>
+                <b>{f.end ? fmtDay(f.end) : "–"}</b>
+              </div>
+              <div>
+                <span>계획 대비</span>
+                <b>{p.planned === null ? "–" : p.behind ? `-${Math.round((p.planned - (p.pct ?? 0)) * 100)}%` : "맞춤"}</b>
+              </div>
             </div>
-            <h2 style={{ marginTop: 16 }}>
-              계획 대비 <small>실선 끝낸 누적 · 점선 계획</small>
-            </h2>
-            {bu.length > 1 ? (
-              <Lines
-                labels={bu.map((b) => fmtDay(b.day))}
-                series={[
-                  { label: "끝낸 누적", color: "var(--green)", values: bu.map((b) => b.done) },
-                  { label: "계획", color: "var(--muted)", values: bu.map((b) => b.plan), dashed: true },
-                ]}
-                max={p.total || 1}
-              />
-            ) : (
-              <div className="empty">할 일이 쌓이면 그래프가 그려져요.</div>
+            {bu.length > 1 && (
+              <div style={{ marginTop: 16 }}>
+                <Lines
+                  labels={bu.map((b) => fmtDay(b.day))}
+                  series={[
+                    {
+                      label: "끝낸 누적",
+                      color: "var(--panel-ink)",
+                      values: bu.map((b) => b.done),
+                    },
+                    {
+                      label: "계획",
+                      color: "var(--panel-muted)",
+                      values: bu.map((b) => b.plan),
+                      dashed: true,
+                    },
+                  ]}
+                  max={p.total || 1}
+                />
+                <div className="hero-legend">실선 끝낸 누적 · 점선 계획</div>
+              </div>
             )}
           </div>
           <div className="card">
             <h2>
-              마감 일정표 <small>{scheduled.length}개</small>
+              마감 일정 <small>{scheduled.length}개</small>
             </h2>
             {scheduled.length === 0 && <div className="empty">마감이 잡힌 할 일이 없어요.</div>}
-            {scheduled.map((t) => (
-              <TaskRow key={t.id} t={t} store={store} today={snap.today} onOpen={openTask} />
-            ))}
+            {/* 마감을 세로 타임라인 노드로 */}
+            <ol className="vtl">
+              {scheduled.map((t) => (
+                <li key={t.id} className={`vtl-item${t.deadline! < snap.today ? " late" : t.deadline === snap.today ? " now" : ""}`}>
+                  <span className="vtl-date">{t.deadline === snap.today ? "오늘" : fmtDay(t.deadline!)}</span>
+                  <TaskRow t={t} store={store} today={snap.today} onOpen={openTask} />
+                </li>
+              ))}
+            </ol>
           </div>
           <div className="card">
             <h2>
               할 일 <small>안 끝난 것 {open.length}</small>
             </h2>
-            {open.filter((t) => !t.deadline).map((t) => (
-              <TaskRow key={t.id} t={t} store={store} today={snap.today} onOpen={openTask} />
-            ))}
+            {open
+              .filter((t) => !t.deadline)
+              .map((t) => (
+                <TaskRow key={t.id} t={t} store={store} today={snap.today} onOpen={openTask} />
+              ))}
             <AddTask folderId={f.id} store={store} />
-            {done.length > 0 && <div className="muted" style={{ fontSize: 12, margin: "12px 0 0" }}>최근 끝낸 일</div>}
+            {done.length > 0 && (
+              <div className="muted" style={{ fontSize: 12, margin: "12px 0 0" }}>
+                최근 끝낸 일
+              </div>
+            )}
             {done.map((t) => (
               <TaskRow key={t.id} t={t} store={store} today={snap.today} onOpen={openTask} />
             ))}

@@ -2,20 +2,27 @@ import { useState } from "react";
 import { energyOf, isDone, isOverdue, isPostponed, stateOf } from "../../../shared/analytics";
 import { addDays, weekday } from "../../../shared/dates";
 import type { Folder, State, Task } from "../../../shared/types";
-import { fmtDay, FolderSheet, TaskRow } from "../ui";
+import { CountUp, fmtDay, FolderSheet, TaskRow } from "../ui";
 import { DataCard } from "../data";
 import { AddTask } from "./Projects";
 import type { ScreenProps } from "../App";
 
 type Tab = "inbox" | "board" | "late" | "folders" | "data";
 const BOARD: State[] = ["할 일", "진행 중", "막힘", "완료"];
-const NEXT: Partial<Record<State, State>> = { "할 일": "진행 중", "진행 중": "완료", "막힘": "진행 중" };
+const NEXT: Partial<Record<State, State>> = {
+  "할 일": "진행 중",
+  "진행 중": "완료",
+  막힘: "진행 중",
+};
 
 export function Manage({ snap, store, openTask }: ScreenProps) {
   const [tab, setTab] = useState<Tab>("inbox");
   const [energy, setEnergy] = useState<"all" | "big" | "small">("all");
   const [col, setCol] = useState<State>("할 일");
-  const [editing, setEditing] = useState<{ folder: Folder | null; parentId?: string | null } | null>(null);
+  const [editing, setEditing] = useState<{
+    folder: Folder | null;
+    parentId?: string | null;
+  } | null>(null);
   const { tasks, today } = snap;
   const inbox = tasks.filter((t) => stateOf(t) === "보관함");
   const overdue = tasks.filter((t) => isOverdue(t, today)).sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? ""));
@@ -28,14 +35,36 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
       .filter((t) => s !== "완료" || (t.completedAt ?? "") >= addDays(today, -6))
       .sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
 
+  // 맨 위 요약: 정리할 것 세 가지를 큰 숫자로, 누르면 그 칸으로
+  const SUM: { k: Tab; label: string; n: number; bad?: boolean }[] = [
+    { k: "inbox", label: "보관함", n: inbox.length },
+    {
+      k: "late",
+      label: "기한초과",
+      n: overdue.length,
+      bad: overdue.length > 0,
+    },
+    { k: "late", label: "연기", n: postponed.length },
+  ];
   return (
     <>
+      <div className="tiles manage-tiles">
+        {SUM.map((x) => (
+          <button key={x.label} className={`tile${tab === x.k ? " on" : ""}`} onClick={() => setTab(x.k)}>
+            <span className="tile-k">{x.label}</span>
+            <span className={`digit tile-v${x.bad ? " bad" : ""}`}>
+              <CountUp value={x.n} />
+              <small>개</small>
+            </span>
+          </button>
+        ))}
+      </div>
       <div className="seg" role="tablist">
         {(
           [
-            ["inbox", `보관함 ${inbox.length}`],
+            ["inbox", "보관함"],
             ["board", "상태 보드"],
-            ["late", `기한초과·연기 ${overdue.length + postponed.length}`],
+            ["late", "기한초과·연기"],
             ["folders", "분야·폴더"],
             ["data", "가져오기·백업"],
           ] as [Tab, string][]
@@ -55,7 +84,14 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
           {inbox.map((t) => (
             <div key={t.id}>
               <TaskRow t={t} store={store} today={today} folders={snap.folders} onOpen={openTask} />
-              <div style={{ display: "flex", gap: 6, paddingBottom: 10, borderBottom: "1px solid var(--line)" }}>
+              <div
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  paddingBottom: 10,
+                  borderBottom: "1px solid var(--line)",
+                }}
+              >
                 <select aria-label="폴더" value={t.folderId ?? ""} onChange={(e) => store.patchTask(t.id, { folderId: e.target.value || null })}>
                   <option value="">폴더 없음</option>
                   {folders.map((f) => (
@@ -110,7 +146,11 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
             {BOARD.map((s) => (
               <div key={s} className="card board-col" data-on={col === s} style={{ alignSelf: "start" }}>
                 <h2>
-                  {s} <small>{inCol(s).length}{s === "완료" ? " · 최근 7일" : ""}</small>
+                  {s}{" "}
+                  <small>
+                    {inCol(s).length}
+                    {s === "완료" ? " · 최근 7일" : ""}
+                  </small>
                 </h2>
                 {inCol(s).length === 0 && <div className="empty">비어 있어요.</div>}
                 {inCol(s).map((t) => (
@@ -153,7 +193,14 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
                 folders={snap.folders}
                 onOpen={openTask}
                 extra={
-                  <button className="btn small" onClick={() => store.patchTask(t.id, { deadline: addDays(today, 6 - weekday(today)) })}>
+                  <button
+                    className="btn small"
+                    onClick={() =>
+                      store.patchTask(t.id, {
+                        deadline: addDays(today, 6 - weekday(today)),
+                      })
+                    }
+                  >
                     이번 주 일요일로
                   </button>
                 }
@@ -166,7 +213,19 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
             </h2>
             {postponed.length === 0 && <div className="empty">연기된 일이 없어요.</div>}
             {postponed.map((t) => (
-              <TaskRow key={t.id} t={t} store={store} today={today} folders={snap.folders} onOpen={openTask} extra={<span className="tag amber">{fmtDay(t.firstDeadline!)} → {fmtDay(t.deadline!)}</span>} />
+              <TaskRow
+                key={t.id}
+                t={t}
+                store={store}
+                today={today}
+                folders={snap.folders}
+                onOpen={openTask}
+                extra={
+                  <span className="tag amber">
+                    {fmtDay(t.firstDeadline!)} → {fmtDay(t.deadline!)}
+                  </span>
+                }
+              />
             ))}
           </div>
         </div>
@@ -198,7 +257,10 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
                   return (
                     <div className="row" key={f.id} style={f.parentId ? { paddingLeft: 16 } : undefined}>
                       <div className="grow">
-                        <div className="title">{f.parentId ? "└ " : ""}{f.name}</div>
+                        <div className="title">
+                          {f.parentId ? "└ " : ""}
+                          {f.name}
+                        </div>
                         <div className="meta">
                           할 일 {mine.filter((t) => !isDone(t) && stateOf(t) !== "취소").length} · 끝낸 일 {mine.filter(isDone).length}
                           {f.end ? ` · 마감 ${fmtDay(f.end)}` : ""}
