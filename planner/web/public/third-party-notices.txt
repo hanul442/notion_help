@@ -2,7 +2,7 @@
 
 ## thinking-orbs
 
-점으로 된 3D 구슬(홈 원의 "점" 모양, AI 생각 중 표시)은 thinking-orbs를 npm 패키지로 가져와 써요.
+점으로 된 3D 구슬(홈 가운데 원, AI 묻기 표시)은 thinking-orbs를 npm 패키지로 가져와 써요.
 
 - 저장소: https://github.com/Jakubantalik/thinking-orbs
 - 버전: 0.3.2

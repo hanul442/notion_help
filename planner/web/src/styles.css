@@ -40,11 +40,6 @@
   --panel-ink: #ffffff;
   --panel-muted: rgba(255, 255, 255, 0.78);
   --panel-line: rgba(255, 255, 255, 0.35);
-  --water-top: #a7cdb8;
-  --water-bottom: #6f9d86;
-  --water-back: rgba(140, 186, 162, 0.55);
-  --orb-shine: rgba(255, 255, 255, 0.75);
-  --orb-fill: rgba(255, 255, 255, 0.42);
   --globe-hi: #ffffff;
   --globe-lo: #d6e6dc;
   --globe-dot: rgba(60, 110, 85, 0.32);
@@ -96,11 +91,6 @@
   --panel-ink: #f2f6f3;
   --panel-muted: rgba(242, 246, 243, 0.7);
   --panel-line: rgba(255, 255, 255, 0.16);
-  --water-top: #8cc0a6;
-  --water-bottom: #3f6f59;
-  --water-back: rgba(110, 165, 138, 0.4);
-  --orb-shine: rgba(255, 255, 255, 0.18);
-  --orb-fill: rgba(255, 255, 255, 0.05);
   --globe-hi: #3b4d44;
   --globe-lo: #19211d;
   --globe-dot: rgba(151, 197, 173, 0.45);
@@ -371,15 +361,6 @@ input[type="file"] { width: 100%; font-size: var(--fs-body); color: var(--muted)
 .orb { position: relative; width: min(74vw, 300px); aspect-ratio: 1; border: 0; padding: 0; background: none; border-radius: 50%; display: grid; place-items: center; transition: transform 0.4s var(--spring); filter: drop-shadow(0 30px 40px rgba(40, 70, 56, 0.22)); }
 .orb:hover { transform: scale(1.015); }
 .orb:active { transform: scale(0.97); }
-.orb-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.orb-glass { fill: var(--orb-fill); stroke: var(--edge); stroke-width: 1.5; }
-.orb-level { transition: transform 1.6s var(--ease); }
-.orb-wrap .wave { animation: wave 7s linear infinite; }
-.orb-wrap .wave.back { animation-duration: 11s; animation-direction: reverse; }
-.orb-wrap.running .wave { animation-duration: 4.5s; }
-.orb-ticks circle { fill: var(--accent); opacity: 0.55; }
-.orb-ticks { transform-origin: 100px 100px; animation: spin 60s linear infinite; }
-.orb-wrap.running .orb-ticks { animation-duration: 12s; }
 .orb-text { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; padding: 0 18%; text-align: center; }
 .orb-k { font-size: var(--fs-body); color: var(--text); opacity: 0.75; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .orb-num { font-size: clamp(54px, 18vw, 76px); line-height: 1; color: var(--text); text-shadow: 0 1px 18px rgba(255, 255, 255, 0.35); }
@@ -394,96 +375,22 @@ input[type="file"] { width: 100%; font-size: var(--fs-body); color: var(--muted)
 .quiet { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 8px; padding: 12px 4px 2px; background: none; border: 0; border-top: 1px dashed var(--line-2); text-align: left; color: var(--muted); font-size: var(--fs-body); transition: color 0.2s; }
 .quiet:hover { color: var(--text); }
 
-/* 색이 번지는 구슬 여섯 가지 (AI) — 레퍼런스 포스터 구 6장의 색을 사진에서 뽑아 따라 만듦.
-   공통: 흐린 가장자리, 바깥 빛 번짐, 둘레 무지갯빛 테(--rim1 왼쪽 아래, --rim2 오른쪽 위), 물감처럼 섞인 두세 색. */
-.orb-look { margin: 0; }
-.aura-wrap { position: absolute; inset: 0; display: block; }
-.aura-layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s var(--ease); }
-.aura-layer.on { opacity: 1; }
-.aura-halo, .aura { position: absolute; border-radius: 50%; }
-.aura-halo { inset: -10%; filter: blur(18px);
-  background:
-    radial-gradient(34% 34% at 32% 70%, color-mix(in srgb, var(--rim1) 60%, transparent), transparent),
-    radial-gradient(30% 30% at 70% 30%, color-mix(in srgb, var(--rim2) 50%, transparent), transparent),
-    radial-gradient(44% 44% at 50% 50%, color-mix(in srgb, var(--glow) 65%, transparent), transparent); }
-.aura { inset: 12%; filter: blur(4px); background-size: 135% 135%; background-position: 30% 30%;
-  box-shadow: inset 11px -12px 16px -6px var(--rim1), inset -11px 12px 16px -6px var(--rim2); }
-/* 가만히 있어도 은은하게: 안쪽 색이 천천히 흐르고(13초), 숨 쉬듯 커졌다 작아지고(7초), 아주 천천히 돌아요(23초) */
-.aura-layer.on { animation: aura-breath 7s ease-in-out infinite; }
-.aura-layer.on .aura { animation: aura-flow 13s ease-in-out infinite alternate, aura-turn 23s ease-in-out infinite alternate; }
-.aura-layer.on .aura-halo { animation: aura-breathe 7s ease-in-out infinite; }
-.m-think.on { animation-duration: 2.4s; }
-.m-think.on .aura { animation-duration: 3s, 6s; }
-.m-think.on .aura-halo { animation-duration: 2.4s; }
-.m-focus.on { animation-duration: 5s; }
-
-/* 1. 기본 — 왼쪽 위 그림: 흰빛 하늘색, 왼쪽 아래·오른쪽 파랑, 오른쪽 아래 분홍빛 흰색 */
-.m-calm { --rim1: rgba(190, 226, 160, 0.85); --rim2: rgba(240, 160, 214, 0.8); --glow: #e6e4f2; }
-.m-calm .aura { background:
-    radial-gradient(30% 24% at 78% 84%, #f0dade, transparent),
-    linear-gradient(55deg, #5b8fc6 0%, #6799c9 40%, rgba(200, 214, 226, 0) 54%),
-    linear-gradient(125deg, #d2dfe2 0%, #c2d0dd 30%, #a8c2db 50%, #70a4d2 74%, #5f8ecc 100%); }
-/* 2. 에너지 풀 — 가운데 왼쪽: 주황 → 빨강 → 오른쪽 아래 짙은 보라, 오른쪽 위 분홍, 왼쪽 끝 보랏빛 */
-.m-full { --rim1: rgba(255, 196, 120, 0.9); --rim2: rgba(196, 90, 216, 0.85); --glow: #f2d6e6; }
-.m-full .aura { background:
-    radial-gradient(40% 40% at 72% 74%, #6a2160, transparent),
-    radial-gradient(22% 36% at 6% 44%, #7a3fbf, transparent),
-    radial-gradient(44% 34% at 84% 14%, #e05a90, transparent),
-    radial-gradient(50% 50% at 50% 50%, #c22f25, transparent),
-    linear-gradient(100deg, #f8923f 0%, #ec6530 38%, #c3352a 62%, #7a2152 100%); }
-/* 3. 저전력 — 아래 왼쪽: 짙은 파랑·보라 → 오른쪽 라벤더 흰빛, 왼쪽 위 회색 그늘 */
-.m-low { --rim1: rgba(228, 134, 247, 0.9); --rim2: rgba(160, 196, 170, 0.55); --glow: #e9e0f4; }
-.m-low .aura { background:
-    radial-gradient(48% 40% at 22% 10%, #5a5670, transparent),
-    radial-gradient(110% 110% at 96% 45%, #e6e4ff 0%, #a9b8f8 24%, #6e90ee 44%, #4a62de 62%, #4648c6 80%, #5a46c8 100%); }
-/* 4. AI 생각 중 — 오른쪽 위: 짙은 남색 가운데, 가장자리 올리브, 오른쪽에 흰 띠 */
-.m-think { --rim1: rgba(214, 112, 210, 0.9); --rim2: rgba(160, 214, 160, 0.75); --glow: #e8dff0; }
-.m-think .aura { background:
-    radial-gradient(70% 80% at 18% 50%, transparent 78%, rgba(214, 208, 238, 0.75) 87%, transparent 96%),
-    radial-gradient(40% 34% at 14% 86%, #8a9062, transparent),
-    radial-gradient(34% 30% at 86% 10%, #7a7552, transparent),
-    radial-gradient(64% 64% at 48% 46%, #0f2236 0%, #1c3548 55%, transparent 100%),
-    #2b4152; }
-/* 5. 집중 타이머 — 아래 오른쪽: 위쪽 짙은 갈색 띠, 가운데 빨강, 아래 분홍, 위 왼쪽 살구빛 */
-.m-focus { --rim1: rgba(255, 128, 190, 0.9); --rim2: rgba(255, 208, 154, 0.85); --glow: #f3dbe2; }
-.m-focus .aura { background:
-    radial-gradient(30% 34% at 90% 40%, #8a4a2a, transparent),
-    radial-gradient(36% 30% at 22% 94%, #ec7cb2, transparent),
-    linear-gradient(160deg, #dcae8a 0%, #6b3326 18%, #3e1d1c 30%, #b0301a 42%, #d24426 60%, #e0623e 78%, #ea86b0 100%); }
-/* 6. 오늘 다 끝냄 — 가운데 오른쪽: 위 연두빛 흰색, 가운데 금빛, 오른쪽·왼쪽 아래 주황, 초록 테 */
-.m-done { --rim1: rgba(140, 240, 176, 0.9); --rim2: rgba(255, 216, 122, 0.85); --glow: #e6f0dc; }
-.m-done .aura { background:
-    radial-gradient(36% 34% at 16% 78%, #d8804e, transparent),
-    linear-gradient(150deg, #d8dcb4 0%, #dbc56e 34%, #e8b24a 48%, #e8743a 60%, #d98a4a 70%, #cfa86a 100%); }
-
-.aura-wrap.small { position: relative; display: inline-block; width: 46px; height: 46px; flex: none; }
-.aura-wrap.small .aura { inset: 14%; background-size: 135% 135%; filter: blur(1px); box-shadow: inset 3px -3px 5px -2px var(--rim1), inset -3px 3px 5px -2px var(--rim2); }
-.aura-wrap.small .aura-halo { filter: blur(5px); }
-:root[data-theme="dark"] .aura-halo { opacity: 0.5; }
-.look-aura .orb, .look-dots .orb { filter: none; width: min(94vw, 440px); margin: -6% 0; }
-.look-aura .orb-num, .look-dots .orb-num { font-size: clamp(64px, 22vw, 96px); }
-/* 점 구슬 (thinking-orbs, MIT © Jakub Antalik) */
+/* 점 구슬 (thinking-orbs, MIT © Jakub Antalik): 화면 너비만큼 크게, 가운데 숫자는 옅은 바탕 위에 */
+.orb-wrap .orb { width: min(94vw, 440px); margin: -6% 0; filter: none; }
+.orb-wrap .orb-num { font-size: clamp(64px, 22vw, 96px); }
 .dot-orb { position: absolute; inset: 8%; width: 84%; height: 84%; display: block; }
-.dot-orb.dot-over { inset: 24%; width: 52%; height: 52%; opacity: 0.9; animation: fade 1.2s ease both; }
-.look-dots .orb-text { padding: 18px 22%; background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 82%, transparent) 55%, transparent); border-radius: 50%; }
+.orb-wrap .orb-text { padding: 18px 22%; background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 82%, transparent) 55%, transparent); border-radius: 50%; }
 .ask-dot { flex: none; }
-.mood-calm, .mood-done { --a-ink: #1b2230; --a-glow: rgba(255, 255, 255, 0.6); }
-.mood-full, .mood-low, .mood-think, .mood-focus { --a-ink: #ffffff; --a-glow: rgba(20, 20, 40, 0.35); }
-.look-aura .orb-num, .look-aura .orb-k, .look-aura .orb-sub, .look-aura .orb-num small { color: var(--a-ink); text-shadow: 0 1px 16px var(--a-glow); transition: color 1.2s var(--ease); }
-.look-aura .orb-k, .look-aura .orb-sub { opacity: 0.9; }
-.aura-dot { width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(#6194c8, #e05a90, #f8923f, #e3c062, #8cf0b0, #4a62de, #6194c8); filter: blur(0.6px); }
-.aura-gallery-toggle { font-size: var(--fs-small); color: var(--muted); padding: 4px 12px; }
-.aura-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(100%, 360px); animation: rise 0.5s var(--spring) both; }
-.aura-gallery p { grid-column: 1 / -1; margin: 4px 0 0; text-align: center; font-size: var(--fs-small); }
-.aura-pick { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border: 1px solid transparent; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); font-size: var(--fs-small); color: var(--muted); transition: transform 0.2s var(--spring), background 0.3s; }
-.aura-pick .aura-wrap.small { width: 56px; height: 56px; }
-.aura-pick.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
-.aura-pick:active { transform: scale(0.96); }
+.orb-gallery-toggle { font-size: var(--fs-small); color: var(--muted); padding: 4px 12px; }
+.orb-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(100%, 360px); animation: rise 0.5s var(--spring) both; }
+.orb-gallery p { grid-column: 1 / -1; margin: 4px 0 0; text-align: center; font-size: var(--fs-small); }
+.orb-pick { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border: 1px solid transparent; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); font-size: var(--fs-small); color: var(--muted); transition: transform 0.2s var(--spring), background 0.3s; }
+.orb-pick.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.orb-pick:active { transform: scale(0.96); }
 .ask-head { display: flex; align-items: center; gap: 12px; margin: -4px 0 16px; }
 .ask-head p { margin: 0; font-size: var(--fs-body); }
 .ask-input { display: flex; gap: 8px; align-items: center; }
 .ask-answer { margin-top: 16px; padding: 16px 16px; border-radius: 20px; background: var(--surface-2); border: 1px solid transparent; white-space: pre-wrap; font-size: var(--fs-body); line-height: 1.65; animation: rise 0.5s var(--spring) both; }
-@keyframes aura-breathe { 0%, 100% { transform: scale(1); opacity: 0.7; } 50% { transform: scale(1.06); opacity: 0.9; } }
 
 /* 세이지 패널 (Orbix 오른쪽 초록 패널) */
 .panel { position: relative; border-radius: 30px; padding: 24px 20px 20px; background: var(--panel); color: var(--panel-ink); border: 1px solid rgba(255, 255, 255, 0.4); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5) inset, 0 30px 60px -30px rgba(50, 95, 72, 0.55); overflow: hidden; display: flex; flex-direction: column; gap: 16px; }
@@ -618,7 +525,6 @@ input[type="file"] { width: 100%; font-size: var(--fs-body); color: var(--muted)
 @keyframes link-draw { to { stroke-dashoffset: 0; } }
 @keyframes grow { from { transform: scaleY(0); } }
 @keyframes ring { from { stroke-dasharray: 0 100; } }
-@keyframes wave { from { transform: translateX(0); } to { transform: translateX(-200px); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes flow { to { stroke-dashoffset: -24; } }
 @keyframes dash { to { stroke-dashoffset: -140; } }
@@ -630,6 +536,3 @@ input[type="file"] { width: 100%; font-size: var(--fs-body); color: var(--muted)
   .link-flow, .link-dot { opacity: 1; }
   .link-flow { stroke-dasharray: none; opacity: 0.5; }
 }
-@keyframes aura-turn { from { transform: rotate(-16deg); } to { transform: rotate(18deg); } }
-@keyframes aura-flow { 0% { background-position: 10% 20%; } 50% { background-position: 70% 40%; } 100% { background-position: 35% 90%; } }
-@keyframes aura-breath { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
