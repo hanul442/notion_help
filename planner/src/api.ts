@@ -487,7 +487,11 @@ const ID = "([0-9a-f-]{32,36})";
 
 export async function handleApi(req: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
   const auth = await verifyAccess(req, env);
-  if (!auth.ok) return fail(auth.reason === "not_configured" ? 503 : 403, "들어올 수 없어요.");
+  if (!auth.ok) {
+    // 왜 막혔는지 짧게 알려 줘요 (비밀값 이름이나 값은 보여 주지 않아요).
+    const why = auth.reason === "not_configured" ? "잠금 설정이 비어 있고 열어 두기 값도 없어요" : auth.reason === "no_token" ? "Cloudflare 로그인을 거치지 않았어요" : "로그인 확인에 실패했어요";
+    return fail(auth.reason === "not_configured" ? 503 : 403, `들어올 수 없어요. (${why})`);
+  }
   if (!env.DB) return fail(503, "D1 데이터베이스가 아직 연결되지 않았어요.");
   try {
     await ensureSchema(env.DB);
@@ -499,7 +503,7 @@ export async function handleApi(req: Request, env: Env, _ctx: ExecutionContext):
   const path = url.pathname.replace(/\/+$/, "");
   const method = req.method.toUpperCase();
   const writing = method !== "GET" && method !== "HEAD";
-  if (writing && !sameOrigin(req)) return fail(403, "들어올 수 없어요.");
+  if (writing && !sameOrigin(req)) return fail(403, "들어올 수 없어요. (다른 사이트에서 온 요청이에요)");
   const m = (re: string) => path.match(new RegExp(`^${re}$`, "i"));
 
   try {

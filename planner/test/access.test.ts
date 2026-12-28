@@ -70,3 +70,14 @@ describe("열어 두기 스위치", () => {
     for (const v of [undefined, "", "0", "false", "no", "2"]) expect(skipAccess(v)).toBe(false);
   });
 });
+
+describe("wrangler 설정의 OPEN_ACCESS", () => {
+  it("OPEN_ACCESS=1 이면 잠금 설정이 비어 있어도 열려요", async () => {
+    const e = { ...env(), ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: "", ALLOWED_EMAILS: "", OPEN_ACCESS: "1" } as Env;
+    expect((await verifyAccess(req(), e)).ok).toBe(true);
+  });
+  it("OPEN_ACCESS 가 없으면 예전처럼 막혀요", async () => {
+    const e = { ...env(), ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: "", ALLOWED_EMAILS: "" } as Env;
+    expect(await verifyAccess(req(), e)).toEqual({ ok: false, reason: "not_configured" });
+  });
+});
