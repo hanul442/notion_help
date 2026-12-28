@@ -401,18 +401,21 @@ input[type="file"] { width: 100%; font-size: var(--fs-body); color: var(--muted)
 .aura-layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s var(--ease); }
 .aura-layer.on { opacity: 1; }
 .aura-halo, .aura { position: absolute; border-radius: 50%; }
-.aura-halo { inset: 0; filter: blur(12px);
+.aura-halo { inset: -10%; filter: blur(18px);
   background:
     radial-gradient(34% 34% at 32% 70%, color-mix(in srgb, var(--rim1) 60%, transparent), transparent),
     radial-gradient(30% 30% at 70% 30%, color-mix(in srgb, var(--rim2) 50%, transparent), transparent),
     radial-gradient(44% 44% at 50% 50%, color-mix(in srgb, var(--glow) 65%, transparent), transparent); }
-.aura { inset: 18%; filter: blur(3.5px);
+.aura { inset: 12%; filter: blur(4px); background-size: 135% 135%; background-position: 30% 30%;
   box-shadow: inset 11px -12px 16px -6px var(--rim1), inset -11px 12px 16px -6px var(--rim2); }
-.aura-layer.on .aura { animation: aura-turn 40s ease-in-out infinite alternate; }
-.aura-layer.on .aura-halo { animation: aura-breathe 8s ease-in-out infinite; }
-.m-think.on .aura { animation-duration: 4s; }
-.m-think.on .aura-halo { animation-duration: 2s; }
-.m-focus.on .aura-halo { animation-duration: 4s; }
+/* 가만히 있어도 은은하게: 안쪽 색이 천천히 흐르고(13초), 숨 쉬듯 커졌다 작아지고(7초), 아주 천천히 돌아요(23초) */
+.aura-layer.on { animation: aura-breath 7s ease-in-out infinite; }
+.aura-layer.on .aura { animation: aura-flow 13s ease-in-out infinite alternate, aura-turn 23s ease-in-out infinite alternate; }
+.aura-layer.on .aura-halo { animation: aura-breathe 7s ease-in-out infinite; }
+.m-think.on { animation-duration: 2.4s; }
+.m-think.on .aura { animation-duration: 3s, 6s; }
+.m-think.on .aura-halo { animation-duration: 2.4s; }
+.m-focus.on { animation-duration: 5s; }
 
 /* 1. 기본 — 왼쪽 위 그림: 흰빛 하늘색, 왼쪽 아래·오른쪽 파랑, 오른쪽 아래 분홍빛 흰색 */
 .m-calm { --rim1: rgba(190, 226, 160, 0.85); --rim2: rgba(240, 160, 214, 0.8); --glow: #e6e4f2; }
@@ -454,10 +457,11 @@ input[type="file"] { width: 100%; font-size: var(--fs-body); color: var(--muted)
     linear-gradient(150deg, #d8dcb4 0%, #dbc56e 34%, #e8b24a 48%, #e8743a 60%, #d98a4a 70%, #cfa86a 100%); }
 
 .aura-wrap.small { position: relative; display: inline-block; width: 46px; height: 46px; flex: none; }
-.aura-wrap.small .aura { inset: 14%; filter: blur(1px); box-shadow: inset 3px -3px 5px -2px var(--rim1), inset -3px 3px 5px -2px var(--rim2); }
+.aura-wrap.small .aura { inset: 14%; background-size: 135% 135%; filter: blur(1px); box-shadow: inset 3px -3px 5px -2px var(--rim1), inset -3px 3px 5px -2px var(--rim2); }
 .aura-wrap.small .aura-halo { filter: blur(5px); }
 :root[data-theme="dark"] .aura-halo { opacity: 0.5; }
-.look-aura .orb { filter: none; }
+.look-aura .orb { filter: none; width: min(94vw, 440px); margin: -6% 0; }
+.look-aura .orb-num { font-size: clamp(64px, 22vw, 96px); }
 .mood-calm, .mood-done { --a-ink: #1b2230; --a-glow: rgba(255, 255, 255, 0.6); }
 .mood-full, .mood-low, .mood-think, .mood-focus { --a-ink: #ffffff; --a-glow: rgba(20, 20, 40, 0.35); }
 .look-aura .orb-num, .look-aura .orb-k, .look-aura .orb-sub, .look-aura .orb-num small { color: var(--a-ink); text-shadow: 0 1px 16px var(--a-glow); transition: color 1.2s var(--ease); }
@@ -621,4 +625,6 @@ input[type="file"] { width: 100%; font-size: var(--fs-body); color: var(--muted)
   .link-flow, .link-dot { opacity: 1; }
   .link-flow { stroke-dasharray: none; opacity: 0.5; }
 }
-@keyframes aura-turn { from { transform: rotate(-8deg); } to { transform: rotate(10deg); } }
+@keyframes aura-turn { from { transform: rotate(-16deg); } to { transform: rotate(18deg); } }
+@keyframes aura-flow { 0% { background-position: 10% 20%; } 50% { background-position: 70% 40%; } 100% { background-position: 35% 90%; } }
+@keyframes aura-breath { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
