@@ -131,7 +131,7 @@ planner/
 이미 한 것: 가입, Worker 배포(`hangeoreum-planner`), GitHub 연결(머지하면 알아서 배포). 노션 토큰·KV 단계는 이제 필요 없어요.
 
 1. **D1 만들기**: Cloudflare 대시보드 → 저장소 및 데이터베이스(Storage & Databases) → D1 SQL Database → 만들기(Create). 이름은 `hangeoreum-db`, 위치는 자동 그대로. 만들어지면 보이는 **Database ID** 를 복사해요(비밀값 아니에요).
-2. **ID 넣기**: `wrangler.jsonc` 의 `d1_databases` → `database_id` 자리에 넣어요(Claude가 PR로 넣어요). 대시보드의 바인딩 화면에서 따로 연결하지 않아도 돼요. 배포할 때 `wrangler.jsonc` 대로 `DB` 로 붙어요.
+2. **ID 넣기**: `wrangler.jsonc` 의 `d1_databases` → `database_id` 자리에 넣어요(2026-12-28에 넣었어요). 대시보드의 바인딩 화면에서 따로 연결하지 않아도 돼요. 배포할 때 `wrangler.jsonc` 대로 `DB` 로 붙어요.
 3. **머지**: PR을 머지하면 Workers Builds가 배포해요.
 4. **잠금 켜기 (Cloudflare Access)**
    1. 대시보드 → Workers & Pages → hangeoreum-planner → 설정 → 도메인 및 경로 → workers.dev 줄의 **Cloudflare Access 사용**을 켜요. 처음이면 Zero Trust 팀 이름을 정하라고 해요(무료, 50명까지).
