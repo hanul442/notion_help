@@ -3,6 +3,38 @@ import { useId, type ReactNode } from "react";
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
+/** 점들을 부드러운 곡선으로 이어요 (단조 3차 곡선: 값이 넘치거나 출렁이지 않아요). */
+export function smoothPath(pts: { x: number; y: number }[]): string {
+  const n = pts.length;
+  if (n === 0) return "";
+  if (n < 3) return pts.map((p, i) => `${i ? "L" : "M"}${r1(p.x)},${r1(p.y)}`).join("");
+  const d: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((pts[i + 1].y - pts[i].y) / (pts[i + 1].x - pts[i].x || 1));
+  m.push(d[0]);
+  for (let i = 1; i < n - 1; i++) m.push(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2);
+  m.push(d[n - 2]);
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) {
+      m[i] = 0;
+      m[i + 1] = 0;
+      continue;
+    }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b;
+    if (h > 9) {
+      const t = 3 / Math.sqrt(h);
+      m[i] = t * a * d[i];
+      m[i + 1] = t * b * d[i];
+    }
+  }
+  let out = `M${r1(pts[0].x)},${r1(pts[0].y)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = (pts[i + 1].x - pts[i].x) / 3;
+    out += `C${r1(pts[i].x + h)},${r1(pts[i].y + m[i] * h)} ${r1(pts[i + 1].x - h)},${r1(pts[i + 1].y - m[i + 1] * h)} ${r1(pts[i + 1].x)},${r1(pts[i + 1].y)}`;
+  }
+  return out;
+}
+
 export function Donut({ value, max, label, color = "var(--green)", sub }: { value: number; max: number; label: string; color?: string; sub?: ReactNode }) {
   const r = 34;
     const frac = max > 0 ? Math.min(1, value / max) : 0;
@@ -60,10 +92,10 @@ export function Lines({ series, labels, height = 120, max: fixedMax, unit = "" }
           ) : null,
         )}
         {series.map((s) => {
-          const pts = s.values.map((v, i) => (v === null ? null : `${r1(x(i))},${r1(y(v))}`)).filter(Boolean);
+          const pts = s.values.map((v, i) => (v === null ? null : { x: x(i), y: y(v) })).filter((p): p is { x: number; y: number } => !!p);
           if (!pts.length) return null;
           // 점선이 아닌 선은 왼쪽부터 그려지며 나타나요.
-          return <path key={s.label} className={s.dashed ? undefined : "draw"} pathLength={s.dashed ? undefined : 1} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dashed ? "4 4" : undefined} strokeLinejoin="round" strokeLinecap="round" d={`M${pts.join("L")}`} />;
+          return <path key={s.label} className={s.dashed ? undefined : "draw"} pathLength={s.dashed ? undefined : 1} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dashed ? "4 4" : undefined} strokeLinejoin="round" strokeLinecap="round" d={smoothPath(pts)} />;
         })}
       </svg>
       {series.length > 1 && (
@@ -104,6 +136,9 @@ export function Bars({
   const max = fixedMax ?? Math.max(1, ...totals);
   const bw = (W - pad.l - pad.r) / n;
   const h = (v: number) => (v / max) * (H - pad.t - pad.b);
+  // 막대가 많으면 아래 이름은 건너뛰며, 위 숫자는 막대가 넓을 때만 (글자끼리 겹치지 않게)
+  const every = Math.max(1, Math.ceil(n / 8));
+  const showTotals = bw >= 18;
   return (
     <div>
       <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={labels.map((l, i) => `${l} ${Math.round(totals[i])}${unit}`).join(", ")}>
@@ -125,14 +160,16 @@ export function Bars({
                 acc += hh;
                 return v > 0 ? <rect key={st.label} className="grow" style={{ animationDelay: `${i * 35}ms` }} x={r1(cx)} y={r1(yy)} width={r1(w)} height={r1(Math.max(hh, 1))} rx="2" fill={st.color} /> : null;
               })}
-              {totals[i] > 0 && (
+              {totals[i] > 0 && (showTotals || highlight === i) && (
                 <text x={cx + w / 2} y={H - pad.b - acc - 3} textAnchor="middle" style={{ fill: "var(--text)" }}>
                   {Math.round(totals[i])}
                 </text>
               )}
-              <text x={cx + w / 2} y={H - 4} textAnchor="middle">
-                {l}
-              </text>
+              {(i % every === 0 || i === n - 1) && (
+                <text x={cx + w / 2} y={H - 4} textAnchor="middle">
+                  {l}
+                </text>
+              )}
             </g>
           );
         })}
@@ -224,7 +261,7 @@ export function Area({
   const span = max - min || 1;
   const x = (i: number) => pad.x + (n <= 1 ? (W - 2 * pad.x) : (i / (n - 1)) * (W - 2 * pad.x));
   const y = (v: number) => pad.t + (1 - (v - min) / span) * (H - pad.t - pad.b);
-  const line = pts.map((p, k) => `${k ? "L" : "M"}${r1(x(p.i))},${r1(y(p.v))}`).join("");
+  const line = smoothPath(pts.map((p) => ({ x: x(p.i), y: y(p.v) })));
   const last = pts[pts.length - 1];
   const fill = `${line}L${r1(x(last.i))},${H - pad.b}L${r1(x(pts[0].i))},${H - pad.b}Z`;
   return (

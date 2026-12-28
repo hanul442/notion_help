@@ -21,7 +21,7 @@ import {
   type StatPoint,
   type State,
   type Task,
-  type Upload,
+  type Upload, type FocusSession,
 } from "../shared/types";
 
 type Row = Record<string, any>;
@@ -83,6 +83,7 @@ export const toPeriod = (r: Row): PeriodReview => ({
 });
 
 const toUpload = (r: Row): Upload => ({ id: r.id, date: r.date, areaIds: safeJson(r.area_ids, []) });
+export const toFocus = (r: Row): FocusSession => ({ id: r.id, taskId: r.task_id ?? null, date: r.date, minutes: Number(r.minutes) || 0 });
 
 function safeJson<T>(s: unknown, fallback: T): T {
   try {
@@ -145,7 +146,7 @@ export async function loadSnapshot(db: D1Database, now = new Date()): Promise<Sn
     ),
   );
   const uploadFrom = seasonRange(prevSeason(seasonOf(today))).start;
-  const [areas, folders, tasks, memos, days, periods, uploads, hist] = await db.batch([
+  const [areas, folders, tasks, memos, days, periods, uploads, hist, focus] = await db.batch([
     db.prepare("SELECT * FROM areas ORDER BY sort, name"),
     db.prepare("SELECT * FROM folders ORDER BY created_at, name"),
     db.prepare("SELECT * FROM tasks ORDER BY created_at, id"),
@@ -154,6 +155,7 @@ export async function loadSnapshot(db: D1Database, now = new Date()): Promise<Sn
     db.prepare("SELECT * FROM periods WHERE start_date >= ? ORDER BY start_date").bind(addDays(today, -PERIOD_REVIEW_DAYS)),
     db.prepare("SELECT * FROM uploads WHERE date >= ?").bind(uploadFrom),
     db.prepare("SELECT data FROM history ORDER BY date DESC LIMIT ?").bind(HISTORY_KEEP),
+    db.prepare("SELECT * FROM focus WHERE date >= ? ORDER BY date").bind(addDays(today, -DAY_REVIEW_DAYS)),
   ]);
   const snap: Snapshot = {
     version: 4,
@@ -167,6 +169,7 @@ export async function loadSnapshot(db: D1Database, now = new Date()): Promise<Sn
     periods: (periods.results as Row[]).map(toPeriod),
     days: (days.results as Row[]).map(toDay),
     history: (hist.results as Row[]).map((r) => safeJson<StatPoint | null>(r.data, null)).filter((p): p is StatPoint => !!p).reverse(),
+    focus: (focus.results as Row[]).map(toFocus),
   };
   // 하루 한 번: 상태별 개수·분야 점수를 남기고, 이번 기간 회고의 티어 기록을 고쳐요.
   if (snap.history[snap.history.length - 1]?.date !== today) {

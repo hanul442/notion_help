@@ -21,6 +21,10 @@ export function makeDemo(): Snapshot {
     ["복학 준비", 0, -25, 65],
   ];
   const folders: Folder[] = fdef.map(([name, a, s, e], i) => ({ id: `f${i}`, name, goal: "", areaId: `a${a}`, parentId: null, start: s === null ? null : addDays(today, s), end: e === null ? null : addDays(today, e), habits: false }));
+  // 노드 연결 화면용 하위 폴더
+  folders.push({ id: "f1a", name: "케이스 스터디", goal: "", areaId: "a1", parentId: "f1", start: addDays(today, -10), end: addDays(today, 12), habits: false });
+  folders.push({ id: "f1b", name: "포트폴리오 사이트", goal: "", areaId: "a1", parentId: "f1", start: addDays(today, -4), end: addDays(today, 22), habits: false });
+  folders.push({ id: "f5a", name: "수강신청", goal: "", areaId: "a0", parentId: "f5", start: addDays(today, -3), end: addDays(today, 40), habits: false });
   folders.push({ id: "fh", name: "운동 주 3회", goal: "", areaId: "a3", parentId: null, start: null, end: null, habits: true });
   for (const [k, a] of [["water", 3], ["read", 7], ["longform", 5], ["english", 7]] as const) folders.push({ id: `fh-${k}`, name: `${HABIT_LABEL[k]} 매일`, goal: "", areaId: `a${a}`, parentId: null, start: null, end: null, habits: true });
   folders.push({ id: "fd", name: "자격증 서류", goal: "", areaId: "a6", parentId: null, start: null, end: null, habits: false });
@@ -48,6 +52,10 @@ export function makeDemo(): Snapshot {
       areaId: null,
       parentId: null,
     });
+  }
+  for (const [i, t] of tasks.entries()) {
+    if (t.folderId === "f1") t.folderId = ["f1", "f1a", "f1b"][i % 3];
+    if (t.folderId === "f5" && i % 2) t.folderId = "f5a";
   }
   // 습관 폴더 할 일(운동 기록)과 다 끝낸 폴더 하나
   for (let i = 0; i < 22; i++) {
@@ -89,7 +97,9 @@ export function makeDemo(): Snapshot {
     pr("pq0", "quarter", "이번 분기", `${today.slice(0, 4)}-${String(Math.floor((+today.slice(5, 7) - 1) / 3) * 3 + 1).padStart(2, "0")}-01`, today),
     pr("py0", "year", today.slice(0, 4), `${today.slice(0, 4)}-01-01`, `${today.slice(0, 4)}-12-31`),
   ];
-  return { version: 4, builtAt: new Date().toISOString(), today, areas, folders, tasks, memos, uploads, periods, days, history };
+  const open = tasks.filter((t) => !t.completedAt).slice(0, 4);
+  const focus = [0, 0, 1, 2, 4, 5].map((k, i) => ({ id: `fo-${i}`, taskId: open[i % open.length]?.id ?? null, date: addDays(today, -k), minutes: 25 }));
+  return { version: 4, builtAt: new Date().toISOString(), today, areas, folders, tasks, memos, uploads, periods, days, history, focus };
 }
 
 export function installDemo() {
@@ -158,6 +168,22 @@ export function installDemo() {
     if (method === "PATCH" && fo) {
       snap.folders = snap.folders.map((f) => (f.id === fo[1] ? { ...f, ...body } : f));
       return ok({ folder: snap.folders.find((f) => f.id === fo[1]) });
+    }
+    if (method === "POST" && p === "/api/focus") {
+      const f = { id: `fo${++n}`, taskId: body.taskId ?? null, date: snap.today, minutes: body.minutes };
+      snap.focus = [...(snap.focus ?? []), f];
+      return ok({ focus: f }, 201);
+    }
+    if (method === "POST" && p === "/api/ai/ask") {
+      await new Promise((r) => setTimeout(r, 1400));
+      const open = snap.tasks.filter((t) => !t.completedAt).slice(0, 3).map((t) => t.name);
+      const answers: Record<string, string> = {
+        today: `미리보기라 예시로 답해요.\n1. ${open[0] ?? "가장 급한 일"}: 마감이 가장 가까워요.\n2. ${open[1] ?? "두 번째 일"}: 30분이면 끝나는 작은 일이에요.\n3. ${open[2] ?? "세 번째 일"}: 오후에 집중 타이머로 한 번.`,
+        week: "미리보기라 예시로 답해요.\n잘한 점: 습관을 5일 이어 갔어요.\n걸리는 점: 마감 지난 일이 2개 쌓였어요.\n다음 주: 월요일 아침에 밀린 일부터 정리해 봐요.",
+        split: `미리보기라 예시로 답해요.\n1. 자료 모으기 (30분)\n2. 뼈대 적기 (20분)\n3. 초안 쓰기 (45분)\n4. 다시 읽고 고치기 (20분)`,
+        free: "미리보기라 실제 AI 대신 예시로 답해요. 배포된 앱에서는 Cloudflare 무료 AI가 플래너를 보고 답해요.",
+      };
+      return ok({ answer: answers[body.mode] ?? answers.free });
     }
     if (method === "POST" && p === "/api/import") return ok({ error: "미리보기에서는 가져오기를 할 수 없어요." }, 400);
     return ok({ error: "없는 주소예요." }, 404);

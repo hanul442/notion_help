@@ -3,8 +3,8 @@ import { verifyAccess } from "./access";
 import { CAPTURE_MEMO_TYPE, HABIT_FOLDERS } from "./schema";
 import { localDay } from "../shared/dates";
 import { ENERGIES, HABIT_KEYS, HABIT_LABEL, STATES, SIZE_ORDER, type DayReview, type Folder, type Memo, type PeriodReview, type Size, type State, type Task } from "../shared/types";
-import { dayStmt, ensureDay, folderStmt, getTask, insertTask, loadSnapshot, newId, periodStmt, taskStmt, toDay, toFolder, toMemo, toPeriod, toTask, updateRow } from "./db";
-import { classify } from "./ai";
+import { dayStmt, ensureDay, folderStmt, getTask, toFocus, insertTask, loadSnapshot, newId, periodStmt, taskStmt, toDay, toFolder, toMemo, toPeriod, toTask, updateRow } from "./db";
+import { ASK_MODES, ask, classify, planContext, type AskMode } from "./ai";
 import { ensureSchema } from "./sql";
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -116,6 +116,35 @@ async function createTask(env: Env, body: Record<string, unknown>) {
   if (isSize(body.size)) t.size = body.size;
   await insertTask(env.DB, t);
   return json({ task: t }, 201);
+}
+
+/** AI 구슬: 플래너를 읽고 짧게 답해요. 아무것도 바꾸지 않아요. */
+async function askAi(env: Env, body: Record<string, unknown>) {
+  const mode = (ASK_MODES as readonly unknown[]).includes(body.mode) ? (body.mode as AskMode) : "free";
+  const question = typeof body.question === "string" ? body.question.trim().slice(0, 500) : "";
+  if ((mode === "free" || mode === "split") && !question) return fail(400, mode === "split" ? "쪼갤 할 일을 적어 주세요." : "물어볼 내용을 적어 주세요.");
+  if (!env.AI) return fail(503, "AI가 아직 연결되지 않았어요.");
+  try {
+    const answer = await ask(env, mode, question, planContext(await loadSnapshot(env.DB)));
+    if (!answer) return fail(502, "AI가 답을 못 했어요. 잠시 뒤 다시 물어봐 주세요.");
+    return json({ answer });
+  } catch {
+    return fail(502, "AI가 지금 바빠요(무료 한도를 넘었거나 오래 걸렸어요). 잠시 뒤 다시 물어봐 주세요.");
+  }
+}
+
+/** 25분 집중 타이머가 끝나거나 멈추면 한 줄 남겨요. */
+async function addFocus(env: Env, body: Record<string, unknown>) {
+  const minutes = Number(body.minutes);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180) return fail(400, "집중 시간은 1~180분이에요.");
+  let taskId: string | null = null;
+  if (typeof body.taskId === "string" && body.taskId) {
+    if (!(await getTask(env.DB, body.taskId))) return fail(400, "할 일을 찾지 못했어요.");
+    taskId = body.taskId;
+  }
+  const row = { id: newId(), task_id: taskId, date: today(), minutes };
+  await env.DB.prepare("INSERT INTO focus (id, task_id, date, minutes) VALUES (?, ?, ?, ?)").bind(row.id, row.task_id, row.date, row.minutes).run();
+  return json({ focus: toFocus(row) }, 201);
 }
 
 async function classifyCapture(env: Env, body: Record<string, unknown>) {
@@ -313,7 +342,7 @@ export const BACKUP_KIND = "hangeoreum-backup";
 
 async function exportAll(env: Env) {
   const all = (sql: string) => env.DB.prepare(sql);
-  const [areas, folders, tasks, memos, days, periods, uploads, history] = await env.DB.batch([
+  const [areas, folders, tasks, memos, days, periods, uploads, history, focus] = await env.DB.batch([
     all("SELECT * FROM areas ORDER BY sort, name"),
     all("SELECT * FROM folders ORDER BY created_at"),
     all("SELECT * FROM tasks ORDER BY created_at"),
@@ -322,6 +351,7 @@ async function exportAll(env: Env) {
     all("SELECT * FROM periods ORDER BY start_date"),
     all("SELECT * FROM uploads ORDER BY date"),
     all("SELECT data FROM history ORDER BY date"),
+    all("SELECT * FROM focus ORDER BY date"),
   ]);
   const day = today();
   const body = {
@@ -336,6 +366,7 @@ async function exportAll(env: Env) {
     periods: (periods.results as any[]).map(toPeriod),
     uploads: (uploads.results as any[]).map((r) => ({ id: r.id, date: r.date, areaIds: JSON.parse(r.area_ids || "[]") })),
     history: (history.results as any[]).map((r) => JSON.parse(r.data)),
+    focus: (focus.results as any[]).map(toFocus),
   };
   return json(body, 200, { "Content-Disposition": `attachment; filename="hangeoreum-backup-${day}.json"` });
 }
@@ -349,7 +380,7 @@ const IMPORT_LIMIT = 20000;
 /** 백업이나 노션에서 옮긴 파일을 넣어요. 이미 데이터가 있으면 replace=true 일 때만 지우고 넣어요. */
 async function importAll(env: Env, body: Record<string, unknown>) {
   if (body.kind !== BACKUP_KIND) return fail(400, "한 걸음 백업 파일이 아니에요.");
-  const total = ["areas", "folders", "tasks", "memos", "days", "periods", "uploads", "history"].reduce((s, k) => s + arr(body[k]).length, 0);
+  const total = ["areas", "folders", "tasks", "memos", "days", "periods", "uploads", "history", "focus"].reduce((s, k) => s + arr(body[k]).length, 0);
   if (total === 0) return fail(400, "파일에 넣을 내용이 없어요.");
   if (total > IMPORT_LIMIT) return fail(400, "한 번에 넣기엔 파일이 너무 커요.");
   const existing = await env.DB.prepare("SELECT (SELECT count(*) FROM tasks) + (SELECT count(*) FROM folders) AS n").first<{ n: number }>();
@@ -357,7 +388,7 @@ async function importAll(env: Env, body: Record<string, unknown>) {
 
   const db = env.DB;
   const stmts: D1PreparedStatement[] = [];
-  if (body.replace === true) for (const t of ["areas", "folders", "tasks", "memos", "days", "periods", "uploads", "history"]) stmts.push(db.prepare(`DELETE FROM ${t}`));
+  if (body.replace === true) for (const t of ["areas", "folders", "tasks", "memos", "days", "periods", "uploads", "history", "focus"]) stmts.push(db.prepare(`DELETE FROM ${t}`));
   for (const [i, a] of arr(body.areas).entries()) {
     if (typeof a?.id !== "string" || typeof a?.name !== "string") continue;
     stmts.push(db.prepare("INSERT OR REPLACE INTO areas (id, name, sort) VALUES (?, ?, ?)").bind(a.id, str(a.name, 100), Number.isInteger(a.sort) ? a.sort : i));
@@ -442,6 +473,10 @@ async function importAll(env: Env, body: Record<string, unknown>) {
     if (!isDay(h?.date)) continue;
     stmts.push(db.prepare("INSERT OR REPLACE INTO history (date, data) VALUES (?, ?)").bind(h.date, JSON.stringify(h)));
   }
+  for (const f of arr(body.focus)) {
+    if (typeof f?.id !== "string" || !isDay(f.date) || !Number.isInteger(f.minutes) || f.minutes < 1 || f.minutes > 180) continue;
+    stmts.push(db.prepare("INSERT OR REPLACE INTO focus (id, task_id, date, minutes) VALUES (?, ?, ?, ?)").bind(f.id, strOrNull(f.taskId), f.date, f.minutes));
+  }
   // D1 batch 는 한 묶음이 한 번에 들어가요. 너무 길면 나눠서 넣어요.
   for (let i = 0; i < stmts.length; i += 200) await db.batch(stmts.slice(i, i + 200));
   const counts = { folders: arr(body.folders).length, tasks: arr(body.tasks).length, days: arr(body.days).length, periods: arr(body.periods).length, memos: arr(body.memos).length };
@@ -478,6 +513,8 @@ export async function handleApi(req: Request, env: Env, _ctx: ExecutionContext):
       let k: RegExpMatchArray | null;
       if (method === "PATCH" && (k = m(`/api/tasks/${ID}`))) return await patchTask(env, k[1], body);
       if (method === "POST" && path === "/api/tasks") return await createTask(env, body);
+      if (method === "POST" && path === "/api/focus") return await addFocus(env, body);
+      if (method === "POST" && path === "/api/ai/ask") return await askAi(env, body);
       if (method === "POST" && path === "/api/capture/classify") return await classifyCapture(env, body);
       if (method === "POST" && path === "/api/capture/commit") return await commitCapture(env, body);
       if (method === "PATCH" && (k = m(`/api/memos/${ID}`))) return await patchMemo(env, k[1], body);

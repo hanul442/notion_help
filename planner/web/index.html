@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#0c110f" media="(prefers-color-scheme: dark)" />
-<meta name="theme-color" content="#f2ece0" media="(prefers-color-scheme: light)" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500&family=IBM+Plex+Mono:wght@500&display=swap" />
+<meta name="theme-color" content="#e6e5e1" />
+<script>
+  // 첫 화면이 번쩍이지 않게, 그림 그리기 전에 밝기를 정해요 (기본: 7시~19시 밝게).
+  try { var m = localStorage.getItem("hangeoreum:theme-mode"); var h = new Date().getHours();
+    document.documentElement.dataset.theme = m === "light" || m === "dark" ? m : (h >= 7 && h < 19 ? "light" : "dark"); } catch (e) {}
+</script>
 <link rel="manifest" href="./manifest.webmanifest" />
 <link rel="icon" href="./icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="./icon.svg" />
 <title>한 걸음</title>
-<meta name="claude:search" content="한 걸음은 할 일, 프로젝트 진행률, 습관, 회고를 한곳에서 보는 개인 라이프 대시보드예요. 홈·프로젝트·습관·관리·성과·회고 화면을 오가며 할 일을 체크하고, 붙여넣은 메모를 할 일과 메모로 나눠 넣어요. 짙은 숲색 바탕에 아이보리 글씨와 황동 포인트, 명조 제목과 고정폭 큰 숫자, 그려지듯 나타나는 그래프로 보여 줘요. 오늘 에너지(풀·보통·저전력)를 고르면 할 일과 습관이 맞춰져요. 플래너, 습관 추적, 진행률 대시보드 같은 앱이에요." />
+<meta name="claude:search" content="한 걸음은 할 일, 프로젝트 진행률, 습관, 회고를 한곳에서 보는 개인 라이프 대시보드예요. 홈·프로젝트·습관·관리·성과·회고 화면을 오가며 할 일을 체크하고, 붙여넣은 메모를 할 일과 메모로 나눠 넣어요. 시간에 따라 낮엔 밝은 회색, 밤엔 어두운 유리 느낌 카드에 세이지 초록 포인트와 디지털 큰 숫자로 보여 줘요. 홈 가운데 원은 오늘 진행률만큼 물이 차오르고 누르면 25분 집중 타이머가 되며, 프로젝트는 고리·노드 연결·타임라인 세 가지로 봐요. 오늘 에너지(풀·보통·저전력)를 고르면 할 일과 습관이 맞춰져요. 플래너, 습관 추적, 진행률 대시보드 같은 앱이에요." />
 </head>
 <body>
 <div id="root"></div>

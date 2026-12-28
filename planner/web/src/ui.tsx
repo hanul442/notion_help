@@ -48,6 +48,16 @@ const paths: Record<string, string> = {
   clip: "M9 4h6v3H9zM7 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1M12 11v6M9 14h6",
   back: "M15 5l-7 7 7 7",
   x: "M6 6l12 12M18 6 6 18",
+  moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
+  auto: "M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18",
+  play: "M8 5v14l11-7z",
+  pause: "M8 5v14M16 5v14",
+  stop: "M7 7h10v10H7z",
+  timer: "M12 8v5l3 2M9 2h6M12 4a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
+  ring: "M12 4c5 0 9 3.6 9 8s-4 8-9 8-9-3.6-9-8 4-8 9-8zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  nodes: "M6 6h4v4H6zM14 14h4v4h-4zM14 4h4v4h-4zM10 8h4M8 10v6h6",
+  line: "M3 12h18M7 8v8M12 6v12M17 9v6",
+  out: "M7 17 17 7M9 7h8v8",
 };
 export const Icon = ({ name, size }: { name: string; size?: number }) => (
   <svg className="ico" viewBox="0 0 24 24" style={size ? { width: size, height: size } : undefined} aria-hidden="true">

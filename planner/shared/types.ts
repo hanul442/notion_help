@@ -86,6 +86,14 @@ export interface PeriodReview {
   tier: string; // review-sync 가 23:50에 적는 티어 기록
 }
 /** 업로드 끝낸 콘텐츠 (티어 점수용) */
+/** 집중 타이머 한 번 (끝까지 했거나 중간에 멈춘 만큼) */
+export interface FocusSession {
+  id: string;
+  taskId: string | null;
+  date: string;
+  minutes: number;
+}
+
 export interface Upload {
   id: string;
   date: string;
@@ -114,6 +122,7 @@ export interface Snapshot {
   periods: PeriodReview[]; // 최근 1년 주·달·분기·년 회고 (시작일 오름차순)
   days: DayReview[]; // 최근 1년 매일 회고 (날짜 오름차순)
   history: StatPoint[];
+  focus?: FocusSession[]; // 최근 1년 집중 기록 (예전 기기 저장본엔 없을 수 있어요)
 }
 
 /** 붙여넣기 분류 한 줄 */

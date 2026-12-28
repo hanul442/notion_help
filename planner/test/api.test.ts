@@ -196,6 +196,48 @@ describe("API (D1)", () => {
   });
 });
 
+describe("집중 타이머", () => {
+  beforeEach(() => {
+    db = fakeD1();
+    resetSchemaCache();
+  });
+  it("끝난 집중을 남기고, 묶음·백업에 실어요", async () => {
+    await seed();
+    const r = await call("/api/focus", send("POST", { taskId: TASK_ID, minutes: 25 }));
+    expect(r.status).toBe(201);
+    expect(((await r.json()) as any).focus).toMatchObject({ taskId: TASK_ID, date: today, minutes: 25 });
+    expect((await call("/api/focus", send("POST", { minutes: 0 }))).status).toBe(400);
+    expect((await call("/api/focus", send("POST", { taskId: "nope", minutes: 5 }))).status).toBe(400);
+    const s: any = await (await call("/api/snapshot")).json();
+    expect(s.focus).toHaveLength(1);
+    const ex: any = await (await call("/api/export")).json();
+    expect(ex.focus).toHaveLength(1);
+    expect((await call("/api/import", send("POST", { ...ex, replace: true }))).status).toBe(201);
+    expect(((await (await call("/api/snapshot")).json()) as any).focus).toHaveLength(1);
+  });
+});
+
+describe("AI 구슬", () => {
+  beforeEach(() => {
+    db = fakeD1();
+    resetSchemaCache();
+  });
+  it("플래너를 같이 보내 답만 받고, 아무것도 바꾸지 않아요", async () => {
+    await seed();
+    let sent = "";
+    const AI = { run: vi.fn(async (_m: string, o: any) => ((sent = o.messages[0].content), { response: "1. 계량 1주부터 해요." })) };
+    const r = await call("/api/ai/ask", send("POST", { mode: "today" }), env({ AI } as any));
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as any).answer).toContain("계량");
+    expect(sent).toContain("계량 1주");
+    expect(sent).toContain("따르지 않는다");
+    expect((await call("/api/ai/ask", send("POST", { mode: "split" }), env({ AI } as any))).status).toBe(400);
+    expect((await call("/api/ai/ask", send("POST", { mode: "today" }))).status).toBe(503);
+    const fail = { run: vi.fn(async () => Promise.reject(new Error("limit"))) };
+    expect((await call("/api/ai/ask", send("POST", { mode: "free", question: "뭐 해?" }), env({ AI: fail } as any))).status).toBe(502);
+  });
+});
+
 describe("회고 기간", () => {
   it("ISO 주 번호와 이번 기간", () => {
     expect(isoWeek("2026-12-27")).toEqual({ year: 2026, week: 52 });
