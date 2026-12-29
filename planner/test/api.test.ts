@@ -253,3 +253,101 @@ describe("회고 기간", () => {
     expect(currentPeriods("2027-02-10")[1]).toEqual({ kind: "month", name: "2027-02", start: "2027-02-01", end: "2027-02-28" });
   });
 });
+
+describe("지우기·휴지통", () => {
+  const SUB = "33333333-3333-3333-3333-333333333333";
+  const SUBTASK = "44444444-4444-4444-4444-444444444444";
+  const DONE = "55555555-5555-5555-5555-555555555555";
+  const MEMO = "66666666-6666-6666-6666-666666666666";
+  beforeEach(async () => {
+    db = fakeD1();
+    resetSchemaCache();
+    const b = backup();
+    expect(
+      (
+        await call(
+          "/api/import",
+          send("POST", {
+            ...b,
+            folders: [...b.folders, { id: SUB, name: "케이스", goal: "", areaId: null, parentId: FOLDER_ID, start: null, end: null, habits: false }],
+            tasks: [
+              ...b.tasks,
+              { ...b.tasks[0], id: SUBTASK, name: "하위", folderId: SUB, parentId: TASK_ID },
+              { ...b.tasks[0], id: DONE, name: "끝낸 일", folderId: SUB, state: "완료", completedAt: today },
+            ],
+            memos: [{ id: MEMO, name: "생각", type: "아이디어", createdAt: today, folderId: SUB }],
+          }),
+        )
+      ).status,
+    ).toBe(201);
+  });
+  const snap = async () => (await call("/api/snapshot")).json<any>();
+
+  it("할 일을 지우면 하위 할 일과 같이 휴지통으로 가고, 되살리면 그대로 돌아와요", async () => {
+    const r = await call("/api/trash", send("POST", { kind: "task", id: TASK_ID }));
+    expect(r.status).toBe(201);
+    const { item } = await r.json<any>();
+    expect(item).toMatchObject({ kind: "task", name: "계량 1주", tasks: 2, folders: 0, deletedAt: today });
+    let s = await snap();
+    expect(s.tasks.map((t: any) => t.id)).toEqual([DONE]);
+    expect(s.trash).toHaveLength(1);
+    expect((await call(`/api/trash/${item.id}/restore`, send("POST", {}))).status).toBe(200);
+    s = await snap();
+    expect(s.tasks.map((t: any) => t.id).sort()).toEqual([TASK_ID, SUBTASK, DONE].sort());
+    expect(s.tasks.find((t: any) => t.id === SUBTASK)).toMatchObject({ parentId: TASK_ID, folderId: SUB });
+    expect(s.trash).toEqual([]);
+  });
+
+  it("폴더를 할 일까지 지우면 하위 폴더·할 일이 같이 가고, 메모는 폴더만 비워요", async () => {
+    const { item } = await (await call("/api/trash", send("POST", { kind: "folder", id: FOLDER_ID }))).json<any>();
+    expect(item).toMatchObject({ kind: "folder", folders: 2, tasks: 3 });
+    let s = await snap();
+    expect(s.folders).toEqual([]);
+    expect(s.tasks).toEqual([]);
+    expect(db.raw.prepare("SELECT folder_id FROM memos WHERE id = ?").get(MEMO)).toEqual({ folder_id: null });
+    await call(`/api/trash/${item.id}/restore`, send("POST", {}));
+    s = await snap();
+    expect(s.folders.map((f: any) => f.id).sort()).toEqual([FOLDER_ID, SUB].sort());
+    expect(s.tasks).toHaveLength(3);
+    expect(db.raw.prepare("SELECT folder_id FROM memos WHERE id = ?").get(MEMO)).toEqual({ folder_id: SUB });
+  });
+
+  it("폴더만 지우고 할 일은 보관함으로: 끝낸 일은 그대로, 분야를 넘겨받아 점수가 안 빠져요", async () => {
+    const { item, moved } = await (await call("/api/trash", send("POST", { kind: "folder", id: FOLDER_ID, keepTasks: true }))).json<any>();
+    expect(moved).toBe(3);
+    expect(item.tasks).toBe(0);
+    let s = await snap();
+    const by = (id: string) => s.tasks.find((t: any) => t.id === id);
+    expect(by(TASK_ID)).toMatchObject({ folderId: null, state: "보관함", areaId: AREA });
+    expect(by(SUBTASK)).toMatchObject({ folderId: null, state: "보관함", areaId: AREA }); // 하위 폴더는 위 폴더 분야를 받아요
+    expect(by(DONE)).toMatchObject({ folderId: null, state: "완료", completedAt: today, areaId: AREA });
+    // 그사이 하나를 다른 곳에 두면 되살릴 때 그건 그대로 둬요.
+    await call(`/api/tasks/${DONE}`, send("PATCH", { name: "끝낸 일!" }));
+    await call(`/api/trash/${item.id}/restore`, send("POST", {}));
+    s = await snap();
+    expect(by(TASK_ID)).toMatchObject({ folderId: FOLDER_ID, state: null, areaId: null });
+    expect(by(SUBTASK)).toMatchObject({ folderId: SUB });
+  });
+
+  it("영영 지우기·비우기, 30일 지난 건 저절로 사라져요", async () => {
+    const a = (await (await call("/api/trash", send("POST", { kind: "task", id: DONE }))).json<any>()).item;
+    const b = (await (await call("/api/trash", send("POST", { kind: "task", id: TASK_ID }))).json<any>()).item;
+    expect((await snap()).trash.map((t: any) => t.id)).toEqual([b.id, a.id]); // 최근 지운 것부터
+    await call(`/api/trash/${a.id}/purge`, send("POST", {}));
+    expect((await snap()).trash.map((t: any) => t.id)).toEqual([b.id]);
+    expect((await call(`/api/trash/${a.id}/restore`, send("POST", {}))).status).toBe(404);
+    db.raw.prepare("UPDATE trash SET deleted_at = '2000-01-01'").run();
+    expect((await snap()).trash).toEqual([]);
+    const { task } = await (await call("/api/tasks", send("POST", { name: "새 일" }))).json<any>();
+    expect((await call("/api/trash", send("POST", { kind: "task", id: task.id }))).status).toBe(201);
+    expect((await (await call("/api/trash/empty", send("POST", {}))).json<any>()).removed).toBe(1);
+  });
+
+  it("습관 폴더·없는 것·틀린 종류는 막아요", async () => {
+    const habit = Object.values(HABIT_FOLDERS)[0];
+    db.raw.prepare("INSERT INTO folders (id, name, habits, created_at) VALUES (?, '물', 1, ?)").run(habit, today);
+    expect((await call("/api/trash", send("POST", { kind: "folder", id: habit }))).status).toBe(400);
+    expect((await call("/api/trash", send("POST", { kind: "task", id: "99999999-9999-9999-9999-999999999999" }))).status).toBe(404);
+    expect((await call("/api/trash", send("POST", { kind: "memo", id: TASK_ID }))).status).toBe(400);
+  });
+});

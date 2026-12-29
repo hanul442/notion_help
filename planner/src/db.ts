@@ -3,6 +3,7 @@ import { DAY_REVIEW_DAYS, HISTORY_KEEP, MEMO_LIMIT, PERIOD_REVIEW_DAYS } from ".
 import { addDays, dayNumber, localDay, weekStart } from "../shared/dates";
 import { prevSeason, scoreMap, seasonLabel, seasonOf, seasonRange, seasonScores, tierOf } from "../shared/tier";
 import { statPoint } from "../shared/analytics";
+import { trashCutoff, type TrashItem, type TrashKind } from "../shared/trash";
 import {
   ENERGIES,
   HABIT_KEYS,
@@ -95,6 +96,8 @@ function safeJson<T>(s: unknown, fallback: T): T {
 
 export const newId = () => crypto.randomUUID();
 
+export const toTrash = (r: Row): TrashItem => ({ id: r.id, kind: r.kind as TrashKind, name: r.name ?? "", deletedAt: r.deleted_at, tasks: Number(r.tasks) || 0, folders: Number(r.folders) || 0 });
+
 // ── 회고 기간 ──
 /** ISO 주 번호 (월요일 시작, 그 주 목요일이 속한 해) */
 export function isoWeek(d: string): { year: number; week: number } {
@@ -140,13 +143,15 @@ export function tierLine(s: Pick<Snapshot, "areas" | "folders" | "tasks" | "uplo
 export async function loadSnapshot(db: D1Database, now = new Date()): Promise<Snapshot> {
   const today = localDay(now);
   // 이번 주·달·분기·년 회고 줄이 없으면 만들어 둬요 (노션 review-sync 가 하던 일).
-  await db.batch(
-    currentPeriods(today).map((p) =>
+  // 휴지통에서 30일 지난 것도 이때 영영 지워요.
+  await db.batch([
+    ...currentPeriods(today).map((p) =>
       db.prepare("INSERT OR IGNORE INTO periods (id, kind, name, start_date, end_date) VALUES (?, ?, ?, ?, ?)").bind(newId(), p.kind, p.name, p.start, p.end),
     ),
-  );
+    db.prepare("DELETE FROM trash WHERE deleted_at < ?").bind(trashCutoff(today)),
+  ]);
   const uploadFrom = seasonRange(prevSeason(seasonOf(today))).start;
-  const [areas, folders, tasks, memos, days, periods, uploads, hist, focus] = await db.batch([
+  const [areas, folders, tasks, memos, days, periods, uploads, hist, focus, trash] = await db.batch([
     db.prepare("SELECT * FROM areas ORDER BY sort, name"),
     db.prepare("SELECT * FROM folders ORDER BY created_at, name"),
     db.prepare("SELECT * FROM tasks ORDER BY created_at, id"),
@@ -156,6 +161,7 @@ export async function loadSnapshot(db: D1Database, now = new Date()): Promise<Sn
     db.prepare("SELECT * FROM uploads WHERE date >= ?").bind(uploadFrom),
     db.prepare("SELECT data FROM history ORDER BY date DESC LIMIT ?").bind(HISTORY_KEEP),
     db.prepare("SELECT * FROM focus WHERE date >= ? ORDER BY date").bind(addDays(today, -DAY_REVIEW_DAYS)),
+    db.prepare("SELECT id, kind, name, deleted_at, tasks, folders FROM trash ORDER BY deleted_at DESC, rowid DESC"),
   ]);
   const snap: Snapshot = {
     version: 4,
@@ -170,6 +176,7 @@ export async function loadSnapshot(db: D1Database, now = new Date()): Promise<Sn
     days: (days.results as Row[]).map(toDay),
     history: (hist.results as Row[]).map((r) => safeJson<StatPoint | null>(r.data, null)).filter((p): p is StatPoint => !!p).reverse(),
     focus: (focus.results as Row[]).map(toFocus),
+    trash: (trash.results as Row[]).map(toTrash),
   };
   // 하루 한 번: 상태별 개수·분야 점수를 남기고, 이번 기간 회고의 티어 기록을 고쳐요.
   if (snap.history[snap.history.length - 1]?.date !== today) {

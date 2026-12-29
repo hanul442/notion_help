@@ -47,6 +47,14 @@ describe("D1 로 바꾸며 더한 화면", () => {
     expect(html).toContain("폴더 고치기");
     expect(html).toContain(f.name);
   });
+  it("지우기 버튼과 을/를", async () => {
+    const { FolderSheet, TaskSheet, eulReul } = await import("../web/src/ui");
+    const f = snap.folders.find((x) => !x.habits)!;
+    expect(renderToString(<FolderSheet folder={f} snap={snap} store={store} onClose={() => {}} />)).toContain("폴더 지우기");
+    expect(renderToString(<FolderSheet folder={snap.folders.find((x) => x.habits)!} snap={snap} store={store} onClose={() => {}} />)).toContain("습관 폴더는 지울 수 없어요");
+    expect(renderToString(<TaskSheet t={snap.tasks[0]} snap={snap} store={store} onClose={() => {}} />)).toContain("지우기");
+    expect([eulReul("계량 1주"), eulReul("포트폴리오 폴더"), eulReul("할 일"), eulReul("PR")]).toEqual(["를", "를", "을", "을(를)"]);
+  });
   it("노션 링크가 남지 않음", () => {
     for (const C of [Home, Projects, Manage, Review]) expect(renderToString(<C {...props} />)).not.toContain("notion.so");
   });

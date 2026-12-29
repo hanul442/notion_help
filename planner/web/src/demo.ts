@@ -6,6 +6,7 @@ import { mergeResults, ruleClassify, splitLines } from "../../shared/classify";
 import { HABIT_LABEL, type DayReview, type Folder, type HabitKey, type Memo, type PeriodReview, type Snapshot, type Task, type Upload } from "../../shared/types";
 import { weekStart } from "../../shared/dates";
 import { scoreMap, seasonOf, seasonScores } from "../../shared/tier";
+import { movedOut, trashPlan, type TrashItem } from "../../shared/trash";
 
 export function makeDemo(): Snapshot {
   const today = localDay(new Date());
@@ -105,6 +106,9 @@ export function makeDemo(): Snapshot {
 export function installDemo() {
   const snap = makeDemo();
   let n = 0;
+  // 미리보기 휴지통: 지운 것 그대로 들고 있다가 되살려요.
+  const bin = new Map<string, { folders: Folder[]; tasks: Task[]; moved: Task[]; memos: Memo[] }>();
+  snap.trash = [];
   const ok = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);
@@ -184,6 +188,40 @@ export function installDemo() {
         free: "미리보기라 실제 AI 대신 예시로 답해요. 배포된 앱에서는 Cloudflare 무료 AI가 플래너를 보고 답해요.",
       };
       return ok({ answer: answers[body.mode] ?? answers.free });
+    }
+    if (method === "POST" && p === "/api/trash") {
+      const plan = trashPlan(snap.folders, snap.tasks, body.kind, body.id, !!body.keepTasks);
+      const me = body.kind === "task" ? snap.tasks.find((t) => t.id === body.id) : snap.folders.find((f) => f.id === body.id);
+      if (!me) return ok({ error: "찾지 못했어요." }, 404);
+      if (plan.folderIds.some((id) => snap.folders.find((f) => f.id === id)?.habits)) return ok({ error: "습관 폴더는 지울 수 없어요. 습관 폴더 표시를 먼저 끄면 지울 수 있어요." }, 400);
+      const fs = new Set(plan.folderIds);
+      const ts = new Set(plan.taskIds);
+      const mv = new Set(plan.moveIds);
+      const areaOf = (fid: string | null) => snap.folders.find((f) => f.id === fid)?.areaId ?? snap.folders.find((f) => f.id === snap.folders.find((x) => x.id === fid)?.parentId)?.areaId ?? null;
+      const entry = { folders: snap.folders.filter((f) => fs.has(f.id)), tasks: snap.tasks.filter((t) => ts.has(t.id)), moved: snap.tasks.filter((t) => mv.has(t.id)), memos: snap.memos.filter((m) => m.folderId && fs.has(m.folderId)) };
+      snap.folders = snap.folders.filter((f) => !fs.has(f.id));
+      snap.tasks = snap.tasks.filter((t) => !ts.has(t.id)).map((t) => (mv.has(t.id) ? movedOut(t, areaOf(t.folderId)) : t));
+      snap.memos = snap.memos.map((m) => (m.folderId && fs.has(m.folderId) ? { ...m, folderId: null } : m));
+      const item: TrashItem = { id: `tr${++n}`, kind: body.kind, name: me.name, deletedAt: snap.today, tasks: entry.tasks.length, folders: entry.folders.length };
+      bin.set(item.id, entry);
+      snap.trash = [item, ...(snap.trash ?? [])];
+      return ok({ item, moved: mv.size }, 201);
+    }
+    const tr = p.match(/^\/api\/trash\/(.+)\/(restore|purge)$/);
+    if (method === "POST" && (tr || p === "/api/trash/empty")) {
+      const ids = tr ? [tr[1]] : [...bin.keys()];
+      for (const id of ids) {
+        const e = bin.get(id);
+        if (e && tr?.[2] === "restore") {
+          snap.folders.push(...e.folders);
+          snap.tasks.push(...e.tasks);
+          snap.tasks = snap.tasks.map((t) => e.moved.find((m) => m.id === t.id && !t.folderId) ?? t);
+          snap.memos = snap.memos.map((m) => e.memos.find((x) => x.id === m.id && !m.folderId) ?? m);
+        }
+        bin.delete(id);
+      }
+      snap.trash = (snap.trash ?? []).filter((t) => !ids.includes(t.id));
+      return ok({ ok: true });
     }
     if (method === "POST" && p === "/api/import") return ok({ error: "미리보기에서는 가져오기를 할 수 없어요." }, 400);
     return ok({ error: "없는 주소예요." }, 404);

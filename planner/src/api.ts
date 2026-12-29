@@ -3,9 +3,10 @@ import { verifyAccess } from "./access";
 import { CAPTURE_MEMO_TYPE, HABIT_FOLDERS } from "./schema";
 import { localDay } from "../shared/dates";
 import { ENERGIES, HABIT_KEYS, HABIT_LABEL, STATES, SIZE_ORDER, type DayReview, type Folder, type Memo, type PeriodReview, type Size, type State, type Task } from "../shared/types";
-import { dayStmt, ensureDay, folderStmt, getTask, toFocus, insertTask, loadSnapshot, newId, periodStmt, taskStmt, toDay, toFolder, toMemo, toPeriod, toTask, updateRow } from "./db";
+import { dayStmt, ensureDay, folderStmt, getTask, toFocus, toTrash, insertTask, loadSnapshot, newId, periodStmt, taskStmt, toDay, toFolder, toMemo, toPeriod, toTask, updateRow } from "./db";
 import { ASK_MODES, ask, classify, planContext, type AskMode } from "./ai";
 import { ensureSchema } from "./sql";
+import { trashPlan, type TrashKind } from "../shared/trash";
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), {
@@ -337,6 +338,126 @@ async function patchFolder(env: Env, id: string, body: Record<string, unknown>) 
   return json({ folder: toFolder((await env.DB.prepare("SELECT * FROM folders WHERE id = ?").bind(id).first())!) });
 }
 
+// ── 지우기·휴지통 (2026-12-29) ──
+// 지우면 원래 줄을 그대로 휴지통 한 줄(data)에 담고 표에서 빼요. 되살리면 그 줄을 다시 넣어요.
+const TABLE_COLS: Record<"folders" | "tasks", string[]> = {
+  folders: ["id", "name", "goal", "area_id", "parent_id", "start_date", "end_date", "habits", "created_at"],
+  tasks: ["id", "name", "created_at", "state", "now", "deadline", "first_deadline", "completed_at", "size", "folder_id", "area_id", "parent_id"],
+};
+type Row = Record<string, any>;
+interface TrashData {
+  folders: Row[];
+  tasks: Row[];
+  moved: { id: string; folder_id: string | null; state: string | null; area_id: string | null }[];
+  memos: { id: string; folder_id: string | null }[];
+}
+const inIds = "(SELECT value FROM json_each(?))";
+const rowsOf = async (db: D1Database, sql: string, ids: string[]) => (ids.length ? ((await db.prepare(sql).bind(JSON.stringify(ids)).all()).results as Row[]) : []);
+const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 64;
+
+async function trashSomething(env: Env, body: Record<string, unknown>) {
+  const kind = body.kind as TrashKind;
+  if (kind !== "task" && kind !== "folder") return fail(400, "지울 종류가 맞지 않아요.");
+  if (!isId(body.id)) return fail(400, "지울 것을 찾지 못했어요.");
+  const id = body.id;
+  const keepTasks = body.keepTasks === true;
+  const db = env.DB;
+  const [fr, tr] = await db.batch([db.prepare("SELECT id, name, parent_id, area_id, habits FROM folders"), db.prepare("SELECT id, name, folder_id, parent_id FROM tasks")]);
+  const fRows = fr.results as Row[];
+  const tRows = tr.results as Row[];
+  const me = (kind === "task" ? tRows : fRows).find((r) => r.id === id);
+  if (!me) return fail(404, kind === "task" ? "이 할 일을 찾지 못했어요. 새로고침해 주세요." : "이 폴더를 찾지 못했어요. 새로고침해 주세요.");
+  const plan = trashPlan(
+    fRows.map((r) => ({ id: r.id, parentId: r.parent_id ?? null })),
+    tRows.map((r) => ({ id: r.id, folderId: r.folder_id ?? null, parentId: r.parent_id ?? null })),
+    kind,
+    id,
+    keepTasks,
+  );
+  // 습관 체크가 쓰는 폴더는 지우면 습관 점수가 갈 곳이 없어져서 막아요.
+  const habitIds = new Set(Object.values(HABIT_FOLDERS));
+  if (plan.folderIds.some((f) => habitIds.has(f) || fRows.find((r) => r.id === f)?.habits)) return fail(400, "습관 폴더는 지울 수 없어요. 습관 폴더 표시를 먼저 끄면 지울 수 있어요.");
+
+  const [folders, tasks, moved, memos] = await Promise.all([
+    rowsOf(db, `SELECT * FROM folders WHERE id IN ${inIds}`, plan.folderIds),
+    rowsOf(db, `SELECT * FROM tasks WHERE id IN ${inIds}`, plan.taskIds),
+    rowsOf(db, `SELECT id, folder_id, state, area_id FROM tasks WHERE id IN ${inIds}`, plan.moveIds),
+    rowsOf(db, `SELECT id, folder_id FROM memos WHERE folder_id IN ${inIds}`, plan.folderIds),
+  ]);
+  const data: TrashData = {
+    folders,
+    tasks,
+    moved: moved.map((r) => ({ id: r.id, folder_id: r.folder_id ?? null, state: r.state ?? null, area_id: r.area_id ?? null })),
+    memos: memos.map((r) => ({ id: r.id, folder_id: r.folder_id ?? null })),
+  };
+  // 보관함으로 옮기는 할 일은 원래 폴더의 분야를 넘겨받아서 티어 점수가 그대로예요 (하위 폴더는 위 폴더 분야까지 찾아봐요).
+  const areaOf = (fid: string): string | null => {
+    let f = fRows.find((r) => r.id === fid);
+    for (let i = 0; f && i < 20; i++) {
+      if (f.area_id) return f.area_id;
+      f = fRows.find((r) => r.id === f!.parent_id);
+    }
+    return null;
+  };
+  const trashId = newId();
+  const day = today();
+  const stmts: D1PreparedStatement[] = [
+    db
+      .prepare("INSERT INTO trash (id, kind, name, deleted_at, tasks, folders, data) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(trashId, kind, String(me.name ?? ""), day, tasks.length, folders.length, JSON.stringify(data)),
+  ];
+  for (const fid of keepTasks ? plan.folderIds : [])
+    stmts.push(
+      db
+        .prepare(
+          "UPDATE tasks SET folder_id = NULL, area_id = COALESCE(area_id, ?), state = CASE WHEN completed_at IS NULL AND (state IS NULL OR state NOT IN ('완료', '취소')) THEN '보관함' ELSE state END WHERE folder_id = ?",
+        )
+        .bind(areaOf(fid), fid),
+    );
+  if (plan.taskIds.length) stmts.push(db.prepare(`DELETE FROM tasks WHERE id IN ${inIds}`).bind(JSON.stringify(plan.taskIds)));
+  if (plan.folderIds.length) {
+    stmts.push(db.prepare(`DELETE FROM folders WHERE id IN ${inIds}`).bind(JSON.stringify(plan.folderIds)));
+    stmts.push(db.prepare(`UPDATE memos SET folder_id = NULL WHERE folder_id IN ${inIds}`).bind(JSON.stringify(plan.folderIds)));
+  }
+  await db.batch(stmts);
+  return json({ item: toTrash({ id: trashId, kind, name: me.name, deleted_at: day, tasks: tasks.length, folders: folders.length }), moved: plan.moveIds.length }, 201);
+}
+
+async function restoreTrash(env: Env, id: string) {
+  const db = env.DB;
+  const row = await db.prepare("SELECT * FROM trash WHERE id = ?").bind(id).first<Row>();
+  if (!row) return fail(404, "휴지통에서 찾지 못했어요. 이미 되살렸거나 30일이 지났을 수 있어요.");
+  let data: TrashData;
+  try {
+    data = JSON.parse(row.data);
+  } catch {
+    return fail(500, "휴지통 내용을 읽지 못했어요.");
+  }
+  const [fr, tr] = await db.batch([db.prepare("SELECT id FROM folders"), db.prepare("SELECT id FROM tasks")]);
+  const folderIds = new Set([...(fr.results as Row[]).map((r) => r.id), ...(data.folders ?? []).map((r) => r.id)]);
+  const taskIds = new Set([...(tr.results as Row[]).map((r) => r.id), ...(data.tasks ?? []).map((r) => r.id)]);
+  // 그사이 위 폴더나 위 할 일이 없어졌으면 맨 위로 돌아와요.
+  const insert = (table: "folders" | "tasks", r: Row) => {
+    const cols = TABLE_COLS[table];
+    return db.prepare(`INSERT OR IGNORE INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).bind(...cols.map((c) => r[c] ?? null));
+  };
+  const stmts: D1PreparedStatement[] = [
+    ...(data.folders ?? []).map((r) => insert("folders", { ...r, parent_id: r.parent_id && folderIds.has(r.parent_id) ? r.parent_id : null })),
+    ...(data.tasks ?? []).map((r) => insert("tasks", { ...r, folder_id: r.folder_id && folderIds.has(r.folder_id) ? r.folder_id : null, parent_id: r.parent_id && taskIds.has(r.parent_id) ? r.parent_id : null })),
+    // 보관함으로 옮겼던 할 일은 아직 폴더가 없을 때만 원래 폴더로 돌려놔요 (그사이 다른 폴더에 넣었으면 그대로 둬요).
+    ...(data.moved ?? []).map((m) => db.prepare("UPDATE tasks SET folder_id = ?, state = ?, area_id = ? WHERE id = ? AND folder_id IS NULL").bind(m.folder_id, m.state, m.area_id, m.id)),
+    ...(data.memos ?? []).map((m) => db.prepare("UPDATE memos SET folder_id = ? WHERE id = ? AND folder_id IS NULL").bind(m.folder_id, m.id)),
+    db.prepare("DELETE FROM trash WHERE id = ?").bind(id),
+  ];
+  await db.batch(stmts);
+  return json({ ok: true, tasks: (data.tasks ?? []).length, folders: (data.folders ?? []).length });
+}
+
+async function purgeTrash(env: Env, id: string | null) {
+  const r = id ? await env.DB.prepare("DELETE FROM trash WHERE id = ?").bind(id).run() : await env.DB.prepare("DELETE FROM trash").run();
+  return json({ ok: true, removed: r.meta?.changes ?? 0 });
+}
+
 // ── 백업 받기·가져오기 ──
 export const BACKUP_KIND = "hangeoreum-backup";
 
@@ -388,7 +509,7 @@ async function importAll(env: Env, body: Record<string, unknown>) {
 
   const db = env.DB;
   const stmts: D1PreparedStatement[] = [];
-  if (body.replace === true) for (const t of ["areas", "folders", "tasks", "memos", "days", "periods", "uploads", "history", "focus"]) stmts.push(db.prepare(`DELETE FROM ${t}`));
+  if (body.replace === true) for (const t of ["areas", "folders", "tasks", "memos", "days", "periods", "uploads", "history", "focus", "trash"]) stmts.push(db.prepare(`DELETE FROM ${t}`));
   for (const [i, a] of arr(body.areas).entries()) {
     if (typeof a?.id !== "string" || typeof a?.name !== "string") continue;
     stmts.push(db.prepare("INSERT OR REPLACE INTO areas (id, name, sort) VALUES (?, ?, ?)").bind(a.id, str(a.name, 100), Number.isInteger(a.sort) ? a.sort : i));
@@ -523,6 +644,10 @@ export async function handleApi(req: Request, env: Env, _ctx: ExecutionContext):
       if (method === "POST" && path === "/api/folders") return await createFolder(env, body);
       if (method === "PATCH" && (k = m(`/api/folders/${ID}`))) return await patchFolder(env, k[1], body);
       if (method === "POST" && path === "/api/import") return await importAll(env, body);
+      if (method === "POST" && path === "/api/trash") return await trashSomething(env, body);
+      if (method === "POST" && path === "/api/trash/empty") return await purgeTrash(env, null);
+      if (method === "POST" && (k = m(`/api/trash/${ID}/restore`))) return await restoreTrash(env, k[1]);
+      if (method === "POST" && (k = m(`/api/trash/${ID}/purge`))) return await purgeTrash(env, k[1]);
     }
     return fail(404, "없는 주소예요.");
   } catch {

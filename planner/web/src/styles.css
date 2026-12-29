@@ -620,3 +620,14 @@ input[type="file"] { width: 100%; font-size: var(--fs-body); color: var(--muted)
 .krt-try .krt-dot, .krt-dot.t { background: var(--blue); }
 .krt-head .krt-dot { margin-right: 0; }
 .vtl-lines { display: grid; gap: 4px; margin-top: 4px; font-size: var(--fs-body); white-space: pre-wrap; }
+
+/* ── 지우기·휴지통 (2026-12-29) ── */
+.danger-text { color: var(--red-ink); }
+.danger-line { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; justify-content: flex-start; }
+.confirm-box { margin-top: 16px; padding: 14px 16px; border-radius: 18px; background: color-mix(in srgb, var(--wine) 11%, transparent); animation: toast 0.35s var(--spring) both; }
+.confirm-box p { margin: 0 0 12px; font-size: var(--fs-body); line-height: 1.55; }
+.confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.trash-row { gap: 8px; flex-wrap: wrap; }
+.trash-row .grow { min-width: 160px; }
+.toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .confirm-box { animation: none; } }

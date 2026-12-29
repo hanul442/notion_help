@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import type { Snapshot, Task } from "../../shared/types";
 import { useStore, type Store } from "./store";
 import { store as ls } from "./storage";
-import { CaptureSheet, fmtLong, Icon, Sheet, TaskSheet } from "./ui";
+import { CaptureSheet, eulReul, fmtLong, Icon, Sheet, TaskSheet } from "./ui";
 import { Home } from "./screens/Home";
 import { Projects } from "./screens/Projects";
 import { Habits } from "./screens/Habits";
@@ -153,6 +153,7 @@ export function App() {
       )}
       {task && snap && <TaskSheet t={task} snap={snap} store={store} onClose={() => setTask(null)} />}
       {capture && snap && <CaptureSheet snap={snap} store={store} onClose={() => setCapture(false)} />}
+      {store.undo && !store.error && snap && <UndoToast store={store} />}
       {store.error && snap && (
         <div className="toast" role="alert">
           {store.error}
@@ -161,6 +162,27 @@ export function App() {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** 방금 지운 것을 8초 동안 되돌릴 수 있게 해요. */
+function UndoToast({ store }: { store: Store }) {
+  const item = store.undo!;
+  useEffect(() => {
+    const t = setTimeout(store.clearUndo, 8000);
+    return () => clearTimeout(t);
+  }, [item.id]);
+  const what = item.kind === "folder" ? `${item.name} 폴더` : item.name || "할 일";
+  return (
+    <div className="toast" role="status">
+      <span className="toast-text">
+        {what}
+        {eulReul(what)} 휴지통으로 옮겼어요.
+      </span>
+      <button className="btn small" onClick={() => store.restore(item.id)}>
+        되돌리기
+      </button>
     </div>
   );
 }

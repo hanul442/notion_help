@@ -123,6 +123,7 @@ export interface Snapshot {
   days: DayReview[]; // 최근 1년 매일 회고 (날짜 오름차순)
   history: StatPoint[];
   focus?: FocusSession[]; // 최근 1년 집중 기록 (예전 기기 저장본엔 없을 수 있어요)
+  trash?: import("./trash").TrashItem[]; // 휴지통 (최근 지운 것부터, 30일 지나면 사라져요)
 }
 
 /** 붙여넣기 분류 한 줄 */
