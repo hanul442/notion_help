@@ -6,8 +6,9 @@ import { CountUp, fmtDay, FolderSheet, TaskRow } from "../ui";
 import { DataCard } from "../data";
 import { AddTask } from "./Projects";
 import type { ScreenProps } from "../App";
+import { daysLeft } from "../../../shared/trash";
 
-type Tab = "inbox" | "board" | "late" | "folders" | "data";
+type Tab = "inbox" | "board" | "late" | "folders" | "trash" | "data";
 const BOARD: State[] = ["할 일", "진행 중", "막힘", "완료"];
 const NEXT: Partial<Record<State, State>> = {
   "할 일": "진행 중",
@@ -66,6 +67,7 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
             ["board", "상태 보드"],
             ["late", "기한초과·연기"],
             ["folders", "분야·폴더"],
+            ["trash", "휴지통"],
             ["data", "가져오기·백업"],
           ] as [Tab, string][]
         ).map(([k, l]) => (
@@ -277,8 +279,86 @@ export function Manage({ snap, store, openTask }: ScreenProps) {
           })}
         </div>
       )}
+      {tab === "trash" && <TrashCard snap={snap} store={store} />}
       {tab === "data" && <DataCard snap={snap} store={store} />}
       {editing && <FolderSheet folder={editing.folder} parentId={editing.parentId} snap={snap} store={store} onClose={() => setEditing(null)} />}
     </>
+  );
+}
+
+/** 휴지통: 지운 할 일·폴더를 30일 동안 두고, 되살리거나 영영 지워요. */
+function TrashCard({ snap, store }: Pick<ScreenProps, "snap" | "store">) {
+  const items = snap.trash ?? [];
+  const [ask, setAsk] = useState<string | null>(null); // 영영 지울 줄 id, "all" 이면 비우기
+  return (
+    <div className="card">
+      <h2>
+        휴지통 <small>지운 날부터 30일 동안 두었다가 저절로 사라져요.</small>
+      </h2>
+      {items.length === 0 && <div className="empty">휴지통이 비었어요.</div>}
+      {items.map((t) => {
+        const left = daysLeft(t.deletedAt, snap.today);
+        const parts = [t.kind === "folder" ? "폴더" : "할 일", t.folders > 1 ? `하위 폴더 ${t.folders - 1}개` : "", t.kind === "folder" && t.tasks ? `할 일 ${t.tasks}개` : "", t.kind === "task" && t.tasks > 1 ? `하위 할 일 ${t.tasks - 1}개` : ""].filter(Boolean);
+        return (
+          <div className="row trash-row" key={t.id}>
+            <div className="grow">
+              <div className="title">{t.name || "(이름 없음)"}</div>
+              <div className="meta">
+                {parts.join(" · ")} · {fmtDay(t.deletedAt)} 지움 · {left > 0 ? `${left}일 뒤 사라져요` : "오늘 사라져요"}
+              </div>
+            </div>
+            {ask === t.id ? (
+              <>
+                <button className="btn small ghost" onClick={() => setAsk(null)}>
+                  그만두기
+                </button>
+                <button
+                  className="btn small danger"
+                  onClick={() => {
+                    setAsk(null);
+                    void store.purge(t.id);
+                  }}
+                >
+                  영영 지우기
+                </button>
+              </>
+            ) : (
+              <>
+                <button className="btn small" onClick={() => store.restore(t.id)}>
+                  되살리기
+                </button>
+                <button className="btn small ghost danger-text" aria-label={`${t.name} 영영 지우기`} onClick={() => setAsk(t.id)}>
+                  지우기
+                </button>
+              </>
+            )}
+          </div>
+        );
+      })}
+      {items.length > 1 &&
+        (ask === "all" ? (
+          <div className="confirm-box" role="alertdialog" aria-label="휴지통 비우기">
+            <p>휴지통의 {items.length}개를 영영 지울까요? 되돌릴 수 없어요.</p>
+            <div className="confirm-actions">
+              <button className="btn ghost" onClick={() => setAsk(null)}>
+                그만두기
+              </button>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  setAsk(null);
+                  void store.purge(null);
+                }}
+              >
+                영영 지우기
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button className="btn ghost danger-text" style={{ marginTop: 10 }} onClick={() => setAsk("all")}>
+            휴지통 비우기
+          </button>
+        ))}
+    </div>
   );
 }

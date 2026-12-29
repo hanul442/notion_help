@@ -15,6 +15,8 @@ export const SCHEMA: string[] = [
   // 25분 집중 타이머 기록 (2026-12-28)
   "CREATE TABLE IF NOT EXISTS focus ( id TEXT PRIMARY KEY, task_id TEXT, date TEXT NOT NULL, minutes INTEGER NOT NULL )",
   "CREATE INDEX IF NOT EXISTS focus_date ON focus (date)",
+  // 휴지통: 지운 폴더·할 일 줄을 그대로 30일 보관해요 (2026-12-29). data 는 되살릴 때 쓰는 원래 줄 묶음(JSON)이에요.
+  "CREATE TABLE IF NOT EXISTS trash ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', deleted_at TEXT NOT NULL, tasks INTEGER NOT NULL DEFAULT 0, folders INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL )",
 ];
 
 let ready: Promise<void> | null = null;

@@ -4,6 +4,7 @@ import { mergeResults, ruleClassify, splitLines } from "../../shared/classify";
 import { applyTaskPatch, type TaskPatch } from "../../shared/patch";
 import { localDay } from "../../shared/dates";
 import { store as ls } from "./storage";
+import { movedOut, trashPlan, type TrashItem, type TrashKind } from "../../shared/trash";
 
 const LOCAL_KEY = "hangeoreum:snapshot";
 const OUTBOX_KEY = "hangeoreum:outbox";
@@ -69,6 +70,8 @@ export function useStore() {
   const snapRef = useRef(snap);
   const [outbox, setOutbox] = useState<CommitItem[]>(() => readOutbox());
   const flushing = useRef(false);
+  /** 방금 지운 것 (화면 아래 "되돌리기"용) */
+  const [undo, setUndo] = useState<TrashItem | null>(null);
 
   const setSnap = useCallback((next: Snapshot | ((s: Snapshot) => Snapshot)) => {
     setSnapState((prev) => {
@@ -261,6 +264,60 @@ export function useStore() {
     }
   }, []);
 
+  /** 할 일·폴더를 휴지통으로. 폴더는 keepTasks 면 안의 할 일을 보관함으로 옮겨요. 화면에서 먼저 빼고 서버에 써요. */
+  const trash = useCallback(async (kind: TrashKind, id: string, keepTasks = false): Promise<boolean> => {
+    const s0 = snapRef.current;
+    if (!s0) return false;
+    const plan = trashPlan(s0.folders, s0.tasks, kind, id, keepTasks);
+    const gone = new Set([...plan.folderIds, ...plan.taskIds]);
+    const move = new Set(plan.moveIds);
+    const areaOf = (fid: string | null) => {
+      let f = s0.folders.find((x) => x.id === fid);
+      for (let i = 0; f && i < 20; i++) {
+        if (f.areaId) return f.areaId;
+        f = s0.folders.find((x) => x.id === f!.parentId);
+      }
+      return null;
+    };
+    setSnap((s) => ({
+      ...s,
+      folders: s.folders.filter((f) => !gone.has(f.id)),
+      tasks: s.tasks.filter((t) => !gone.has(t.id)).map((t) => (move.has(t.id) ? movedOut(t, areaOf(t.folderId)) : t)),
+      memos: s.memos.map((m) => (m.folderId && gone.has(m.folderId) ? { ...m, folderId: null } : m)),
+    }));
+    try {
+      const { item } = await call<{ item: TrashItem }>("POST", "/api/trash", { kind, id, keepTasks });
+      setSnap((s) => ({ ...s, trash: [item, ...(s.trash ?? [])] }));
+      setUndo(item);
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    }
+  }, [setSnap, fail]);
+
+  /** 휴지통에서 되살려요. 여러 표가 같이 바뀌어서 다시 받아요. */
+  const restore = useCallback(async (id: string) => {
+    setUndo((u) => (u?.id === id ? null : u));
+    setSnap((s) => ({ ...s, trash: (s.trash ?? []).filter((t) => t.id !== id) }));
+    try {
+      await call("POST", `/api/trash/${id}/restore`, {});
+      await load();
+    } catch (e) {
+      fail(e);
+    }
+  }, [setSnap, fail, load]);
+
+  /** 휴지통에서 영영 지우기 (id 없으면 휴지통 비우기) */
+  const purge = useCallback(async (id: string | null) => {
+    setSnap((s) => ({ ...s, trash: id ? (s.trash ?? []).filter((t) => t.id !== id) : [] }));
+    try {
+      await call("POST", id ? `/api/trash/${id}/purge` : "/api/trash/empty", {});
+    } catch (e) {
+      fail(e);
+    }
+  }, [setSnap, fail]);
+
   /** 백업이나 노션에서 옮긴 파일 넣기. 이미 데이터가 있으면 409 로 와요. */
   const importData = useCallback(async (data: unknown, replace: boolean): Promise<{ ok: true; counts: Record<string, number> } | { ok: false; conflict: boolean; error: string }> => {
     try {
@@ -272,7 +329,7 @@ export function useStore() {
     }
   }, [load]);
 
-  return { snap, loading, error, setError, reload: load, patchTask, addTask, toggleHabit, saveReview, classify, commit, memoDone, savePeriod, saveFolder, importData, addFocus, askAi, outbox: outbox.length, flush };
+  return { snap, loading, error, setError, reload: load, patchTask, addTask, toggleHabit, saveReview, classify, commit, memoDone, savePeriod, saveFolder, importData, addFocus, askAi, outbox: outbox.length, flush, trash, restore, purge, undo, clearUndo: () => setUndo(null) };
 }
 
 export type Store = ReturnType<typeof useStore>;

@@ -4,9 +4,17 @@ import { HABIT_KEYS, HABIT_LABEL, MIN_HABITS, SIZE_LABEL, SIZE_ORDER, STATES, ty
 import { isDone, isOverdue, isPostponed, stateOf } from "../../shared/analytics";
 import { dayNumber } from "../../shared/dates";
 import type { Store } from "./store";
+import { trashPlan } from "../../shared/trash";
 import { store as ls } from "./storage";
 
 const DRAFT_KEY = "hangeoreum:capture-draft";
+
+/** 받침에 맞춰 을/를 (한글이 아니면 을(를)) */
+export function eulReul(word: string): string {
+  const c = word.trim().slice(-1).charCodeAt(0);
+  if (!(c >= 0xac00 && c <= 0xd7a3)) return /[0-9a-z]$/i.test(word.trim()) ? "을(를)" : "를";
+  return (c - 0xac00) % 28 ? "을" : "를";
+}
 
 // ── 숫자가 0에서 올라가는 효과 (움직임 줄이기면 바로 보여 줘요) ──
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -113,6 +121,8 @@ export function TaskSheet({ t, snap, store, onClose }: { t: Task; snap: Snapshot
   const task = snap.tasks.find((x) => x.id === t.id) ?? t;
   const st = stateOf(task);
   const folders = snap.folders.filter((f) => !f.habits).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  const [ask, setAsk] = useState(false);
+  const subs = trashPlan(snap.folders, snap.tasks, "task", task.id).taskIds.length - 1;
   return (
     <Sheet onClose={onClose} title={task.name || "(이름 없음)"}>
       <div className="field">
@@ -161,11 +171,36 @@ export function TaskSheet({ t, snap, store, onClose }: { t: Task; snap: Snapshot
           ))}
         </select>
       </div>
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
-        <button className="btn primary" onClick={onClose}>
-          닫기
-        </button>
-      </div>
+      {ask ? (
+        <div className="confirm-box" role="alertdialog" aria-label="할 일 지우기">
+          <p>
+            이 할 일{subs > 0 ? `과 하위 할 일 ${subs}개를` : "을"} 휴지통으로 옮길까요? 30일 안에는 관리 → 휴지통에서 되살릴 수 있어요.
+          </p>
+          <div className="confirm-actions">
+            <button className="btn ghost" onClick={() => setAsk(false)}>
+              그만두기
+            </button>
+            <button
+              className="btn danger"
+              onClick={() => {
+                onClose();
+                void store.trash("task", task.id);
+              }}
+            >
+              휴지통으로
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: "flex", gap: 8, justifyContent: "space-between", marginTop: 8 }}>
+          <button className="btn ghost danger-text" onClick={() => setAsk(true)}>
+            지우기
+          </button>
+          <button className="btn primary" onClick={onClose}>
+            닫기
+          </button>
+        </div>
+      )}
     </Sheet>
   );
 }
@@ -234,6 +269,15 @@ export function FolderSheet({ folder, snap, store, onClose, parentId }: { folder
     setBusy(false);
     if (done) onClose();
   };
+  const [ask, setAsk] = useState(false);
+  const plan = folder ? trashPlan(snap.folders, snap.tasks, "folder", folder.id) : null;
+  const subFolders = plan ? plan.folderIds.length - 1 : 0;
+  const inside = plan ? plan.taskIds.length : 0;
+  const remove = (keepTasks: boolean) => {
+    if (!folder) return;
+    onClose();
+    void store.trash("folder", folder.id, keepTasks);
+  };
   return (
     <Sheet onClose={onClose} title={folder ? "폴더 고치기" : "새 폴더"}>
       <div className="field">
@@ -290,6 +334,42 @@ export function FolderSheet({ folder, snap, store, onClose, parentId }: { folder
           {busy ? "저장하는 중…" : folder ? "저장" : "만들기"}
         </button>
       </div>
+      {folder && !folder.habits && !ask && (
+        <div className="danger-line">
+          <button className="btn ghost danger-text" onClick={() => setAsk(true)}>
+            폴더 지우기
+          </button>
+        </div>
+      )}
+      {folder && ask && (
+        <div className="confirm-box" role="alertdialog" aria-label="폴더 지우기">
+          <p>
+            {folder.name} 폴더를 휴지통으로 옮길까요?
+            {subFolders > 0 ? ` 하위 폴더 ${subFolders}개도 같이 옮겨요.` : ""}
+            {inside > 0 ? ` 안에 할 일이 ${inside}개 있어요.` : ""} 30일 안에는 관리 → 휴지통에서 되살릴 수 있어요.
+          </p>
+          <div className="confirm-actions">
+            <button className="btn ghost" onClick={() => setAsk(false)}>
+              그만두기
+            </button>
+            {inside > 0 ? (
+              <>
+                <button className="btn" onClick={() => remove(true)}>
+                  할 일은 보관함으로
+                </button>
+                <button className="btn danger" onClick={() => remove(false)}>
+                  할 일까지 지우기
+                </button>
+              </>
+            ) : (
+              <button className="btn danger" onClick={() => remove(false)}>
+                휴지통으로
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {folder?.habits && <div className="meta" style={{ marginTop: 12 }}>습관 폴더는 지울 수 없어요. 습관 폴더 표시를 끄고 저장하면 지울 수 있어요.</div>}
     </Sheet>
   );
 }
