@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { NodeView, RingView, TimelineView } from "../views";
 import { store as ls } from "../storage";
-import { burnUp, computeProgress, isDone, isOpen, projectFolders, subtreeIds, tasksIn } from "../../../shared/analytics";
+import { burnUp, computeProgress, finishedFolderIds, isDone, isOpen, projectFolders, subtreeIds, tasksIn } from "../../../shared/analytics";
 import { Lines } from "../charts";
 import { CountUp, fmtDay, Icon, TaskRow } from "../ui";
 import type { ScreenProps } from "../App";
@@ -30,6 +30,12 @@ export function Projects({ snap, store, openTask }: ScreenProps) {
     const open = (p: typeof pa) => (p.pct === 1 ? 1 : 0);
     return open(pa) - open(pb) || Number(pb.late) - Number(pa.late) || Number(pb.behind) - Number(pa.behind) || (a.end ?? "9999").localeCompare(b.end ?? "9999");
   });
+
+  // 마감 지났고 100%인 프로젝트는 접어 두고, 버튼으로 펼쳐 봐요.
+  const [showFinished, setShowFinished] = useState(false);
+  const finished = finishedFolderIds(snap.folders, snap.tasks, snap.today);
+  const finishedTops = snap.folders.filter((x) => finished.has(x.id) && !(x.parentId && finished.has(x.parentId)));
+  const shown = showFinished || finished.size === 0 ? snap : { ...snap, folders: snap.folders.filter((x) => !finished.has(x.id)) };
 
   const f = openId ? snap.folders.find((x) => x.id === openId) : null;
   if (f) {
@@ -175,9 +181,14 @@ export function Projects({ snap, store, openTask }: ScreenProps) {
             }}
           />
         )}
-        {view === "nodes" && <NodeView snap={snap} areaId={areaId} setArea={setAreaId} onOpen={setOpenId} />}
-        {view === "timeline" && <TimelineView snap={snap} onOpen={setOpenId} />}
+        {view === "nodes" && <NodeView snap={shown} areaId={areaId} setArea={setAreaId} onOpen={setOpenId} />}
+        {view === "timeline" && <TimelineView snap={shown} onOpen={setOpenId} />}
       </div>
+      {finishedTops.length > 0 && view !== "ring" && (
+        <button className="pill finished-toggle" aria-pressed={showFinished} onClick={() => setShowFinished((v) => !v)}>
+          {showFinished ? "끝난 프로젝트 가리기" : `끝난 프로젝트 ${finishedTops.length}개 보기`}
+        </button>
+      )}
       {sorted.length === 0 && <div className="empty">할 일이 있는 프로젝트 폴더가 아직 없어요.</div>}
     </div>
   );

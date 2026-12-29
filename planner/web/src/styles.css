@@ -631,3 +631,12 @@ input[type="file"] { width: 100%; font-size: var(--fs-body); color: var(--muted)
 .trash-row .grow { min-width: 160px; }
 .toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .confirm-box { animation: none; } }
+
+/* ── 마감 지난 할 일 매일 정리 · 끝난 프로젝트 접기 (2026-12-29) ── */
+.overdue-ask { margin-bottom: 16px; }
+.overdue-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.overdue-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.overdue-row .grow { flex: 1 1 180px; min-width: 0; }
+.overdue-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.overdue-actions input[type="date"] { width: auto; padding: 6px 10px; font-size: 13px; }
+.finished-toggle { margin-top: 12px; color: var(--muted); }

@@ -180,6 +180,18 @@ export function projectFolders(folders: Folder[], tasks: Task[]): Folder[] {
   return folders.filter((f) => !f.habits && !f.parentId && tasksIn(folders, tasks, f.id).length > 0);
 }
 
+/** 끝난 프로젝트: 마감일이 지났고 안의 할 일을 다 끝낸 폴더와 그 하위 폴더 (2026-12-29 한서님: 자동으로 가리기).
+ * 지우는 게 아니라 화면에서만 접어 둬요. */
+export function finishedFolderIds(folders: Folder[], tasks: Task[], today: string): Set<string> {
+  const prog = new Map(computeProgress(folders, tasks, today).map((p) => [p.folderId, p]));
+  const out = new Set<string>();
+  for (const f of folders) {
+    if (f.habits || !f.end || f.end.slice(0, 10) >= today || prog.get(f.id)?.pct !== 1) continue;
+    for (const id of subtreeIds(folders, f.id)) out.add(id);
+  }
+  return out;
+}
+
 /** 계획 대비 그래프: 날마다 끝낸 누적과, 기간에 맞춰 고르게 갔다면의 선 */
 export function burnUp(f: Folder, all: Task[], today: string): { day: string; done: number; plan: number | null }[] {
   const tasks = all.filter((t) => !isCancelled(t));

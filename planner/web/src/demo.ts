@@ -28,7 +28,7 @@ export function makeDemo(): Snapshot {
   folders.push({ id: "f5a", name: "수강신청", goal: "", areaId: "a0", parentId: "f5", start: addDays(today, -3), end: addDays(today, 40), habits: false });
   folders.push({ id: "fh", name: "운동 주 3회", goal: "", areaId: "a3", parentId: null, start: null, end: null, habits: true });
   for (const [k, a] of [["water", 3], ["read", 7], ["longform", 5], ["english", 7]] as const) folders.push({ id: `fh-${k}`, name: `${HABIT_LABEL[k]} 매일`, goal: "", areaId: `a${a}`, parentId: null, start: null, end: null, habits: true });
-  folders.push({ id: "fd", name: "자격증 서류", goal: "", areaId: "a6", parentId: null, start: null, end: null, habits: false });
+  folders.push({ id: "fd", name: "자격증 서류", goal: "", areaId: "a6", parentId: null, start: addDays(today, -30), end: addDays(today, -5), habits: false }); // 끝난 프로젝트 예시
   const names = ["개념 정리", "문제 풀기", "초안 쓰기", "자료 찾기", "사진 고르기", "일정 짜기", "피드백 반영"];
   const sizes = ["xs", "s", "m", "l", "xl", null] as const;
   const tasks: Task[] = [];

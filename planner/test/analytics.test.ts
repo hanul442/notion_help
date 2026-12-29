@@ -206,3 +206,14 @@ describe("저전력 모드", () => {
     ]);
   });
 });
+
+describe("끝난 프로젝트 접기", () => {
+  it("마감이 지났고 다 끝낸 폴더와 그 하위 폴더만 골라요", async () => {
+    const { finishedFolderIds } = await import("../shared/analytics");
+    const fo = (id: string, end: string | null, parentId: string | null = null) => ({ id, name: id, goal: "", areaId: null, parentId, start: null, end, habits: false });
+    const tk = (id: string, folderId: string, done: boolean) => ({ id, name: id, createdAt: "2026-12-01", state: done ? ("완료" as const) : ("할 일" as const), now: false, deadline: null, firstDeadline: null, completedAt: done ? "2026-12-10" : null, size: null, folderId, areaId: null, parentId: null });
+    const folders = [fo("a", "2026-12-20"), fo("a1", null, "a"), fo("b", "2026-12-20"), fo("c", "2027-01-10"), fo("d", null)];
+    const tasks = [tk("1", "a", true), tk("2", "a1", true), tk("3", "b", true), tk("4", "b", false), tk("5", "c", true), tk("6", "d", true)];
+    expect([...finishedFolderIds(folders, tasks, "2026-12-29")].sort()).toEqual(["a", "a1"]);
+  });
+});

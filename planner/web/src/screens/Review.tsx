@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { habitCount } from "../../../shared/analytics";
+import { habitCount, isOverdue } from "../../../shared/analytics";
+import { addDays, dayNumber, weekday } from "../../../shared/dates";
 import { fmtLong, fmtDay } from "../ui";
 import type { ScreenProps } from "../App";
 import { PeriodReviewCard } from "../period";
@@ -50,6 +51,7 @@ export function Review({ snap, store, go }: ScreenProps) {
 
       {tab === "review" && (
         <div className="view" key="review">
+          <OverdueAsk snap={snap} store={store} />
           {/* 오늘 회고: 세 장의 카드 */}
           <div className="section-head">
             <span>오늘 회고</span>
@@ -134,5 +136,90 @@ export function Review({ snap, store, go }: ScreenProps) {
         </div>
       )}
     </>
+  );
+}
+
+/** 하루 끝에 마감 지난 할 일을 하나씩 정리해요: 미루기·끝냄·버리기 (2026-12-29 한서님: 매일 물어보기). */
+function OverdueAsk({ snap, store }: Pick<ScreenProps, "snap" | "store">) {
+  const [moving, setMoving] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const today = snap.today;
+  const late = snap.tasks.filter((t) => isOverdue(t, today)).sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? ""));
+  if (late.length === 0) return null;
+  const sunday = weekday(today) === 6 ? addDays(today, 7) : addDays(today, 6 - weekday(today));
+  const options: [string, string][] = [
+    ["내일", addDays(today, 1)],
+    [weekday(today) === 6 ? "다음 주 일요일" : "이번 주 일요일", sunday],
+    ["일주일 뒤", addDays(today, 7)],
+  ];
+  const folderName = (id: string | null) => snap.folders.find((f) => f.id === id)?.name;
+  return (
+    <div className="card overdue-ask">
+      <h2>
+        마감 지난 할 일 {late.length}개 <small>오늘 회고 전에 하나씩 정리해요</small>
+      </h2>
+      {(all ? late : late.slice(0, 5)).map((t) => {
+        const days = dayNumber(today) - dayNumber(t.deadline!);
+        return (
+          <div className="overdue-row" key={t.id}>
+            <div className="grow">
+              <div className="title">{t.name || "(이름 없음)"}</div>
+              <div className="meta">
+                <span className="bad">
+                  마감 {fmtDay(t.deadline!)} · {days}일 지남
+                </span>
+                {folderName(t.folderId) ? ` · ${folderName(t.folderId)}` : ""}
+              </div>
+            </div>
+            {moving === t.id ? (
+              <div className="overdue-actions">
+                {options.map(([l, d]) => (
+                  <button
+                    key={l}
+                    className="btn small"
+                    onClick={() => {
+                      setMoving(null);
+                      void store.patchTask(t.id, { deadline: d });
+                    }}
+                  >
+                    {l}
+                  </button>
+                ))}
+                <input
+                  type="date"
+                  aria-label="다른 날로 미루기"
+                  min={addDays(today, 1)}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setMoving(null);
+                    void store.patchTask(t.id, { deadline: e.target.value });
+                  }}
+                />
+                <button className="btn small ghost" onClick={() => setMoving(null)}>
+                  그만두기
+                </button>
+              </div>
+            ) : (
+              <div className="overdue-actions">
+                <button className="btn small" onClick={() => setMoving(t.id)}>
+                  미루기
+                </button>
+                <button className="btn small" onClick={() => store.patchTask(t.id, { done: true })}>
+                  끝냄
+                </button>
+                <button className="btn small ghost danger-text" onClick={() => store.trash("task", t.id)}>
+                  버리기
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {late.length > 5 && (
+        <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setAll((v) => !v)}>
+          {all ? "5개만 보기" : `${late.length - 5}개 더 보기`}
+        </button>
+      )}
+    </div>
   );
 }
