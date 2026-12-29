@@ -55,6 +55,12 @@ describe("D1 로 바꾸며 더한 화면", () => {
     expect(renderToString(<TaskSheet t={snap.tasks[0]} snap={snap} store={store} onClose={() => {}} />)).toContain("지우기");
     expect([eulReul("계량 1주"), eulReul("포트폴리오 폴더"), eulReul("할 일"), eulReul("PR")]).toEqual(["를", "를", "을", "을(를)"]);
   });
+  it("회고에 마감 지난 할 일 정리 카드", () => {
+    const late = snap.tasks.filter((t) => !t.completedAt && t.state !== "취소" && t.deadline && t.deadline < snap.today).length;
+    const html = renderToString(<Review {...props} />).replace(/<!-- -->/g, "");
+    if (late) expect(html).toContain(`마감 지난 할 일 ${late}개`);
+    else expect(html).not.toContain("마감 지난 할 일");
+  });
   it("노션 링크가 남지 않음", () => {
     for (const C of [Home, Projects, Manage, Review]) expect(renderToString(<C {...props} />)).not.toContain("notion.so");
   });
